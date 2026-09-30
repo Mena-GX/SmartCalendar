@@ -2,11 +2,13 @@ import { StyleSheet, Text, View, Pressable } from 'react-native';
 import { NavigationContainer} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
-import ButtonScreen from './ButtonScreen';
-import CreateScreen from './CreateScreen';
-import NotificationScreen from './NotificationScreen';
-import ProfileScreen from './ProfileScreen';
-import HomeScreen from './HomeScreen';
+// import ButtonScreen from './ButtonScreen';
+// import CreateScreen from './CreateScreen';
+// import NotificationScreen from './NotificationScreen';
+// import ProfileScreen from './ProfileScreen';
+// import HomeScreen from './HomeScreen';
+// import CalendarsScreen from './CalendarsScreen';
+import TabNavigator from './TabNavigator';
 
 
 export default function App() {
@@ -14,13 +16,16 @@ export default function App() {
 
   return (
     <NavigationContainer>
-      <Stack.Navigator screenOptions={{ headerShown: false}}r>
+      {/* <Stack.Navigator screenOptions={{ headerShown: false}}r>
         <Stack.Screen name = "Buttons" component={ButtonScreen}/>
         <Stack.Screen name = "Profile" component={ProfileScreen}/>
         <Stack.Screen name = "Create" component={CreateScreen}/>
         <Stack.Screen name = "Notifications" component={NotificationScreen}/>
         <Stack.Screen name = "Home" component={HomeScreen}/>
-      </Stack.Navigator>
+        <Stack.Screen name = "Calendars" component={CalendarsScreen}/>
+      </Stack.Navigator> */}
+
+      <TabNavigator/>
     </NavigationContainer>
   );
 }
