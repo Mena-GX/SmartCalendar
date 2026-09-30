@@ -7,6 +7,7 @@ import NotificationScreen from './NotificationScreen';
 import CreateScreen from './CreateScreen';
 import ProfileScreen from './ProfileScreen';
 import CalendarsScreen from './CalendarsScreen';
+import ButtonScreen from './ButtonScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -29,12 +30,15 @@ export default function TabNavigator(){
                         iconName = focused ? 'notifications' : 'notifications-outline';
                     } else if (route.name === 'Profile') {
                         iconName = focused ? 'person' : 'person-outline';
+                    } else if (route.name === 'Button') {
+                        iconName = focused ? 'options' : 'options-outline';
                     }
 
                     return <Ionicons name={iconName} size={size} color={color}/>
                 },
             })}
         >
+            <Tab.Screen name="Button" component={ButtonScreen}/>
             <Tab.Screen name="Home" component={HomeScreen}/>
             <Tab.Screen name="Calendars" component={CalendarsScreen}/>           
             <Tab.Screen name="Create" component={CreateScreen}/>
