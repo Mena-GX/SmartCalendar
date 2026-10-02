@@ -61,10 +61,10 @@ const styles = StyleSheet.create({
   },
 
   calendarContainer: {
-    marginHorizontal: 15,
+    marginHorizontal: 5,
     marginTop: 30,
     borderRadius: 15,
-    wdith: '100%',
+    width: '100%',
   },
 
 });
