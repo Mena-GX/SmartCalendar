@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View, Pressable } from 'react-native';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
 
@@ -7,13 +7,23 @@ export default function HomeScreen(){
     //month = calendar view
     //day = day view with timeline
     const [calendarView, setCalendarView] = useState('month');
+
     const [selectedDate, setSelectedDate] = useState(null);
+
+    const formattedDate = new Date(selectedDate + 'T00:00:00');
+
+    const dayOfWeek = formattedDate.toLocaleDateString('en-US', {
+        weekday: 'long',
+    });
+
+    const fullDate = formattedDate.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+    });
 
     return(
         <View style={styles.container}>
-            <Text style={styles.title}>This is the home screen</Text>
 
-            
         {calendarView === 'month' ? (
             <View style={styles.calendar}>
                 <Calendar
@@ -58,24 +68,33 @@ export default function HomeScreen(){
             </View>
             ) : (
                 <View style={styles.dayContainer}>
-                    <Pressable
+                    <View style={styles.customHeader}>
+                        <Pressable
                         onPress={() => setCalendarView('month')}
-                    >
-                        <Text>
-                            ← Back
-                        </Text>
-                    </Pressable>
+                        style={styles.backButton}
+                        >
+                            <Text style={styles.backText}>
+                                ← Back
+                            </Text>
+                        </Pressable>
 
-                    <Text>
-                        {selectedDate}
-                    </Text>
+                        <View style={styles.dateContainer}>
+                            <Text style={styles.dayOfWeek}>
+                                {dayOfWeek}
+                            </Text>
+
+                            <Text style={styles.dateText}>
+                                {fullDate}
+                            </Text>
+                        </View>
+                    </View>
                     
                     <CalendarContainer 
                         style={styles.dayContainer}
                         numberOfDays={1}
                     >
-                        <CalendarHeader />
-                        <CalendarBody />
+                        <CalendarBody   
+                        />
                     </CalendarContainer>
 
                 </View>
@@ -89,8 +108,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#fff',
-    alignItems: 'center',
-    //justifyContent: 'center',
+    //alignItems: 'center',
+    padding: 10
   },
 
   title: {
@@ -107,8 +126,40 @@ const styles = StyleSheet.create({
 
   dayContainer: {
     flex: 1,
-    paddingHorizontal: 5,
+    paddingVertical: 10,
     width: '100%',
+  },
+  
+  backButton: {
+    paddingVertical: 5,
+  },
+
+  backText: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+
+  customHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 15,
+    paddingBottom: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+  },
+
+  dateContainer: {
+    marginTop: 10,
+  },
+
+  dayOfWeek: {
+    fontSize: 14,
+    color: '#666',
+  },
+
+  dateText: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginTop: 2,
   },
 
 });
