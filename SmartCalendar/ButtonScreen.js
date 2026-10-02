@@ -32,13 +32,6 @@ export default function ButtonScreen({ navigation }) {
           >
             <Text>Profile Screen Button</Text>
           </Pressable>
-
-          <Pressable
-            style={styles.card}
-            onPress={() => navigation.navigate('MonthCalendar')}
-          >
-            <Text>Month Screen Button</Text>
-          </Pressable>
     </View>
   );
 }

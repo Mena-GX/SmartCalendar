@@ -8,7 +8,6 @@ import CreateScreen from './CreateScreen';
 import ProfileScreen from './ProfileScreen';
 import CalendarsScreen from './CalendarsScreen';
 import ButtonScreen from './ButtonScreen';
-import MonthCalendarScreen from './MonthCalendarScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -45,7 +44,6 @@ export default function TabNavigator(){
             <Tab.Screen name="Create" component={CreateScreen}/>
             <Tab.Screen name="Notifications" component={NotificationScreen}/>
             <Tab.Screen name="Profile" component={ProfileScreen}/>
-            <Tab.Screen name="MonthCalendar" component={MonthCalendarScreen}/>
         </Tab.Navigator>
     );
 }
