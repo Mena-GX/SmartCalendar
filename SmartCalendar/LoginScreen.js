@@ -5,49 +5,53 @@ import {
   TextInput,
   Pressable,
   StyleSheet,
+  Keyboard,
+  TouchableWithoutFeedback,
 } from 'react-native';
 
 export default function LoginScreen({ onSkip }) {
   return (
-    <View style={styles.container}>
-      {/* App title */}
-      <Text style={styles.title}>Friend Calendar</Text>
+    <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+        <View style={styles.container}>
+        {/* App title */}
+        <Text style={styles.title}>Friend Calendar</Text>
 
-      {/* Login heading */}
-      <Text style={styles.subtitle}>Login to your Account</Text>
+        {/* Login heading */}
+        <Text style={styles.subtitle}>Login to your Account</Text>
 
-      {/* Email input */}
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        placeholderTextColor="#777"
-      />
+        {/* Email input */}
+        <TextInput
+            style={styles.input}
+            placeholder="Email"
+            placeholderTextColor="#777"
+        />
 
-      {/* Password input */}
-      <TextInput
-        style={styles.input}
-        placeholder="Password"
-        placeholderTextColor="#777"
-        secureTextEntry
-      />
+        {/* Password input */}
+        <TextInput
+            style={styles.input}
+            placeholder="Password"
+            placeholderTextColor="#777"
+            secureTextEntry
+        />
 
-      {/* Sign in placeholder button */}
-      <Pressable style={styles.signInButton}>
-        <Text style={styles.signInText}>Sign In</Text>
-      </Pressable>
+        {/* Sign in placeholder button */}
+        <Pressable style={styles.signInButton}>
+            <Text style={styles.signInText}>Sign In</Text>
+        </Pressable>
 
-      {/* Google login placeholder */}
-      <Text style={styles.orText}>or sign in with</Text>
+        {/* Google login placeholder */}
+        <Text style={styles.orText}>or sign in with</Text>
 
-      <Pressable style={styles.googleButton}>
-        <Text style={styles.googleText}>G</Text>
-      </Pressable>
+        <Pressable style={styles.googleButton}>
+            <Text style={styles.googleText}>G</Text>
+        </Pressable>
 
-      {/* Temporary skip button */}
-      <Pressable onPress={onSkip}>
-        <Text style={styles.skipText}>Skip for now</Text>
-      </Pressable>
-    </View>
+        {/* Temporary skip button */}
+        <Pressable onPress={onSkip}>
+            <Text style={styles.skipText}>Skip for now</Text>
+        </Pressable>
+        </View>
+    </TouchableWithoutFeedback>
   );
 }
 
