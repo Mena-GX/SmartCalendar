@@ -1,7 +1,10 @@
 import { StyleSheet, Text, View, Pressable } from 'react-native';
 import { NavigationContainer} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import React, { useState } from 'react';
 
+import LoadingScreen from './LoadingScreen';
+import LoginScreen from './LoginScreen';
 // import ButtonScreen from './ButtonScreen';
 // import CreateScreen from './CreateScreen';
 // import NotificationScreen from './NotificationScreen';
@@ -13,6 +16,17 @@ import TabNavigator from './TabNavigator';
 
 export default function App() {
   const Stack = createNativeStackNavigator();
+
+  const [loading, setLoading] = useState(true);
+  const [enteredApp, setEnteredApp] = useState(false);
+
+  if (loading) {
+    return <LoadingScreen onFinish={() => setLoading(false)} />;
+  }
+
+  if (!enteredApp) {
+    return <LoginScreen onSkip={() => setEnteredApp(true)} />;
+  }
 
   return (
     <NavigationContainer>
