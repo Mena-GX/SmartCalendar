@@ -2,6 +2,7 @@ import { StyleSheet, Text, View, Pressable } from 'react-native';
 import React, { useMemo, useState } from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
+import AntDesign from '@expo/vector-icons/AntDesign';
 
 export default function HomeScreen(){
     //month = calendar view
@@ -9,6 +10,8 @@ export default function HomeScreen(){
     const [calendarView, setCalendarView] = useState('month');
 
     const [selectedDate, setSelectedDate] = useState(null);
+
+    const [currentMonth, setCurrentMonth] = useState(new Date());
 
     const formattedDate = new Date(selectedDate + 'T00:00:00');
 
@@ -21,15 +24,48 @@ export default function HomeScreen(){
         day: 'numeric',
     });
 
+    const monthYear = currentMonth.toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+    });
+
     return(
         <View style={styles.container}>
 
         {calendarView === 'month' ? (
             <View style={styles.calendar}>
+
+                <View style={styles.customMonthHeader}>
+                    <Text style={styles.monthYear}>
+                        {monthYear}
+                    </Text>
+
+                    <Pressable
+                        style={styles.menuButton}
+                        onPress={() => {
+                            //open sideBar here
+                        }}
+                    >
+                        <AntDesign name="menu" size={24} color="black" style={styles.menuIcon}/>
+                    </Pressable>
+                </View>
+
                 <Calendar
+                    renderHeader={() => null}
+
+                    hideArrows={true}
+
+                    enableSwipeMonths={true}
+
                     onDayPress={(day) => {
                         setSelectedDate(day.dateString);
                         setCalendarView('day');
+                    }}
+
+                    onMonthChange={(month) => {
+                        setCurrentMonth(
+                            new Date(`${month.year}-${month.month}-01T00:00:00`)
+                        );
                     }}
 
                     theme={{
@@ -45,9 +81,9 @@ export default function HomeScreen(){
                     dayTextColor: '#222222',
                     textDisabledColor: '#d9d9d9',
 
-                    monthTextColor: '#222222',
-                    textMonthFontSize: 25,
-                    textMonthFontWeight: 'bold',
+                    //monthTextColor: '#222222',
+                    //textMonthFontSize: 25,
+                    //textMonthFontWeight: 'bold',
 
                     textDayFontSize: 16,
                     textDayFontWeight: '500',
@@ -161,5 +197,35 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginTop: 2,
   },
+
+  customMonthHeader: {
+    height: 70,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+
+    paddingHorizontal: 15,
+
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb'
+  },
+
+  monthYear: {
+    fontSize: 25,
+    fontWeight: 'bold',
+    color: '#222222',
+  },
+
+  menuButton: {
+    width: 45,
+    height: 45,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  menuIcon: {
+    fontSize: 28,
+    color: '#222222',
+  }
 
 });
