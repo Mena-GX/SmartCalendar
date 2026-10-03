@@ -5,7 +5,7 @@ import Entypo from '@expo/vector-icons/Entypo';
 export default function ProfileScreen(){
     return(
         <View style={styles.container}>
-            <Text style={styles.title}>Profile</Text>
+            {/* <Text style={styles.title}>Profile</Text> */}
 
             <View style={styles.profilePicture}>
                 <Image
@@ -14,9 +14,11 @@ export default function ProfileScreen(){
                 />
             </View>
 
-            <Text>Name LastName</Text>
-            <Text>Username: @username</Text>
-            <Text>Email: email@email.com</Text>
+            <Text style={styles.nameText}>Name LastName</Text>
+
+            <Text style={styles.detailText}>Username: @username</Text>
+
+            <Text style={styles.detailText}>Email: email@email.com</Text>
 
             <View style={styles.line}/>
 
@@ -41,8 +43,9 @@ export default function ProfileScreen(){
 
             <View style={styles.line}/>
 
-            <Pressable>
-                <Text>Delete Account</Text>
+            <Pressable style={styles.deleteButton}>
+                <Ionicons name={'trash-outline'} size={35} color={'red'}/>
+                <Text style={styles.deleteButtonText}>Delete Account</Text>
             </Pressable>
         </View>
     );
@@ -52,23 +55,25 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
     padding: 10,
   },
 
   title: {
-    fontSize: 25,
+    marginTop: 20,
+    marginBottom: 10,
+    fontSize: 35,
     fontWeight: 'bold',
+    alignSelf: 'center',
   },
 
   profilePicture: {
-    margin: 10,
+    marginTop: 80,
+    marginBottom: 15,
     overflow: 'hidden',
     width: 150,
     height: 150,
     borderRadius: '50%',
-    
+    alignSelf: 'center',
   },
 
   image: {
@@ -84,20 +89,46 @@ const styles = StyleSheet.create({
     },
 
     button: {
-        //backgroundColor: 'grey',
-        padding: 10,
-        //borderRadius: 10,
         margin: 10,
         width: '100%',
         height: 70,
         alignItems: 'center',
-        // justifyContent: 'center',
         flexDirection: 'row'
     },
 
     buttonText: {
-        fontSize: 30,
+        fontSize: 25,
         marginLeft: 15,
+    },
+
+    deleteButton: {
+        padding: 10,
+        margin: 10,
+        width: '100%',
+        height: 70,
+        alignItems: 'center',
+        flexDirection: 'row'
+    },
+
+    deleteButtonText: {
+        fontSize: 25,
+        marginLeft: 15,
+        color: 'red',
+        textDecorationLine: 'underline',
+        fontWeight: 'bold',
+    },
+
+    detailText: {
+        marginLeft: 10,
+        marginBottom: 5,
+        fontSize: 20,
+        color: '#969696'
+    },
+
+    nameText: {
+        fontSize: 30,
+        alignSelf: 'center',
+        marginBottom: 15,
     },
 
 });
