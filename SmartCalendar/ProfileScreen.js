@@ -1,4 +1,6 @@
 import { StyleSheet, Text, View, Pressable, Image } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Entypo from '@expo/vector-icons/Entypo';
 
 export default function ProfileScreen(){
     return(
@@ -16,18 +18,25 @@ export default function ProfileScreen(){
             <Text>Username: @username</Text>
             <Text>Email: email@email.com</Text>
 
-            <Pressable>
-                <Text>Edit Profile</Text>
+            <View style={styles.line}/>
+
+            <Pressable style={styles.button}>
+                <Ionicons name={'person-outline'} size={35}/>
+                <Text style={styles.buttonText}>Edit Profile</Text>
             </Pressable>
 
             <View style={styles.line}/>
 
-            <Pressable>
-                <Text>Settings</Text>
+            <Pressable style={styles.button}>
+                <Ionicons name={'settings-outline'} size={35}/>
+                <Text style={styles.buttonText}>Settings</Text>
             </Pressable>
 
-            <Pressable>
-                <Text>Log Out</Text>
+            <View style={styles.line}/>
+
+            <Pressable style={styles.button}>
+                <Entypo name="log-out" size={35}/>
+                <Text style={styles.buttonText}>Log Out</Text>
             </Pressable>
 
             <View style={styles.line}/>
@@ -72,6 +81,23 @@ const styles = StyleSheet.create({
         height: 2,
         backgroundColor: 'grey',
         width: '100%',
+    },
+
+    button: {
+        //backgroundColor: 'grey',
+        padding: 10,
+        //borderRadius: 10,
+        margin: 10,
+        width: '100%',
+        height: 70,
+        alignItems: 'center',
+        // justifyContent: 'center',
+        flexDirection: 'row'
+    },
+
+    buttonText: {
+        fontSize: 30,
+        marginLeft: 15,
     },
 
 });

@@ -14,7 +14,7 @@ const Tab = createBottomTabNavigator();
 export default function TabNavigator(){
     return (
         <Tab.Navigator
-            screenOptions={({ route}) => ({
+            screenOptions={({ route }) => ({
                 headerShown: false,
 
                 tabBarIcon: ({ focused, color, size}) => {
