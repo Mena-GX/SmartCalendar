@@ -12,6 +12,9 @@ import LoginScreen from './LoginScreen';
 // import HomeScreen from './HomeScreen';
 // import CalendarsScreen from './CalendarsScreen';
 import TabNavigator from './TabNavigator';
+import CreateCalendarScreen from './CreateCalendarScreen';
+import CreateEventScreen from './CreateEventScreen';
+import CreateGroupScreen from './CreateGroupScreen';
 
 
 export default function App() {
@@ -39,7 +42,31 @@ export default function App() {
         <Stack.Screen name = "Calendars" component={CalendarsScreen}/>
       </Stack.Navigator> */}
 
-      <TabNavigator/>
+      {/* <TabNavigator/> */}
+
+      <Stack.Navigator screenOptions={{hedaerShown: false}}>
+
+        <Stack.Screen
+          name="MainTabs"
+          component={TabNavigator}
+        />
+
+        <Stack.Screen
+          name="CreateCalendar"
+          component={CreateCalendarScreen}
+        />
+
+        <Stack.Screen
+          name="CreateEvent"
+          component={CreateEventScreen}
+        />
+
+        <Stack.Screen
+          name="CreateGroup"
+          component={CreateGroupScreen}
+        />
+
+      </Stack.Navigator>
     </NavigationContainer>
   );
 }

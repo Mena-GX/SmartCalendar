@@ -1,19 +1,23 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import { View, Text, TouchableOpacity } from 'react-native'
 
 import HomeScreen from './HomeScreen';
 import NotificationScreen from './NotificationScreen';
-import CreateScreen from './CreateScreen';
+// import CreateScreen from './CreateScreen';
 import ProfileScreen from './ProfileScreen';
 import CalendarsScreen from './CalendarsScreen';
 import ButtonScreen from './ButtonScreen';
 
 const Tab = createBottomTabNavigator();
 
-export default function TabNavigator(){
+export default function TabNavigator({ navigation }){
+    const [createMenuOpen, ssetCreateMenuOpen] = useState(false);
+
     return (
-        <Tab.Navigator
+        <View style={{flex: 1}}>
+            <Tab.Navigator
             screenOptions={({ route }) => ({
                 headerShown: false,
 
@@ -37,13 +41,68 @@ export default function TabNavigator(){
                     return <Ionicons name={iconName} size={size} color={color}/>
                 },
             })}
-        >
-            <Tab.Screen name="Button" component={ButtonScreen}/>
-            <Tab.Screen name="Home" component={HomeScreen}/>
-            <Tab.Screen name="Calendars" component={CalendarsScreen}/>           
-            <Tab.Screen name="Create" component={CreateScreen}/>
-            <Tab.Screen name="Notifications" component={NotificationScreen}/>
-            <Tab.Screen name="Profile" component={ProfileScreen}/>
-        </Tab.Navigator>
+            >
+                <Tab.Screen name="Button" component={ButtonScreen}/>
+                <Tab.Screen name="Home" component={HomeScreen}/>
+                <Tab.Screen name="Calendars" component={CalendarsScreen}/>           
+                <Tab.Screen 
+                name="Create" 
+                component={HomeScreen}
+                options={{
+                    tabBarButton: (props) => (
+                        <TouchableOpacity
+                            {...props}
+                            onPress={() => 
+                                ssetCreateMenuOpen(!createMenuOpen)
+                            }
+                        />
+                    ),
+                }}
+                />
+                <Tab.Screen name="Notifications" component={NotificationScreen}/>
+                <Tab.Screen name="Profile" component={ProfileScreen}/>
+            </Tab.Navigator>
+
+            {createMenuOpen && (
+                <View
+                    style={{
+                        position: 'absolute',
+                        bottom: 70,
+                        alignSelf: 'center',
+                        backgroundColor: 'white',
+                        borderRadius: 15,
+                        padding: 10,
+                    }}
+                >
+                    <TouchableOpacity
+                        onPress={() => {
+                            ssetCreateMenuOpen(false);
+                            navigation.navigate('CreateCalendar');
+                        }}
+                    >
+                        <Text>Calendar</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => {
+                            ssetCreateMenuOpen(false);
+                            navigation.navigate('CreateEvent');
+                        }}
+                    >
+                        <Text>Event</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => {
+                            ssetCreateMenuOpen(false);
+                            navigation.navigate('CreateGroup');
+                        }}
+                    >
+                        <Text>Group</Text>
+                    </TouchableOpacity>
+                </View>
+            )}
+        </View>
+        
     );
 }

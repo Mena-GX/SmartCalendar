@@ -1,9 +1,9 @@
 import { StyleSheet, Text, View, Pressable } from 'react-native';
 
-export default function CreateScreen(){
+export default function CreateCalendarScreen(){
     return(
         <View>
-            <Text>This is the create screen</Text>
+            <Text>This is the create event screen</Text>
         </View>
     );
 }
