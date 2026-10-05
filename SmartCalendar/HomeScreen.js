@@ -81,10 +81,6 @@ export default function HomeScreen(){
                     dayTextColor: '#222222',
                     textDisabledColor: '#d9d9d9',
 
-                    //monthTextColor: '#222222',
-                    //textMonthFontSize: 25,
-                    //textMonthFontWeight: 'bold',
-
                     textDayFontSize: 16,
                     textDayFontWeight: '500',
 
@@ -144,7 +140,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#fff',
-    //alignItems: 'center',
     padding: 10
   },
 

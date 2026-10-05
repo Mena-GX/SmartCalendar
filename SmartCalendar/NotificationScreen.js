@@ -114,7 +114,6 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 35,
     fontWeight: 'bold',
-    //alignSelf: 'center',
   },
 
   backButton: {
@@ -125,7 +124,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 10,
-    //alignSelf: 'center'
   },
 
   backButtonText: {
@@ -136,7 +134,6 @@ const styles = StyleSheet.create({
   detailsContainer: {
     width: 300,
     height: 300,
-    // backgroundColor: 'grey',
     alignSelf: 'center',
     margin: 150,
     display: 'flex',
@@ -146,7 +143,6 @@ const styles = StyleSheet.create({
 
   notificationIcon: {
     marginTop: 15,
-    //alignSelf: 'center',
     marginBottom: 10,
   },
 

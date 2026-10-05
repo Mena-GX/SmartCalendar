@@ -5,12 +5,6 @@ import React, { useState } from 'react';
 
 import LoadingScreen from './LoadingScreen';
 import LoginScreen from './LoginScreen';
-// import ButtonScreen from './ButtonScreen';
-// import CreateScreen from './CreateScreen';
-// import NotificationScreen from './NotificationScreen';
-// import ProfileScreen from './ProfileScreen';
-// import HomeScreen from './HomeScreen';
-// import CalendarsScreen from './CalendarsScreen';
 import TabNavigator from './TabNavigator';
 import CreateCalendarScreen from './CreateCalendarScreen';
 import CreateEventScreen from './CreateEventScreen';
@@ -33,18 +27,8 @@ export default function App() {
 
   return (
     <NavigationContainer>
-      {/* <Stack.Navigator screenOptions={{ headerShown: false}}r>
-        <Stack.Screen name = "Buttons" component={ButtonScreen}/>
-        <Stack.Screen name = "Profile" component={ProfileScreen}/>
-        <Stack.Screen name = "Create" component={CreateScreen}/>
-        <Stack.Screen name = "Notifications" component={NotificationScreen}/>
-        <Stack.Screen name = "Home" component={HomeScreen}/>
-        <Stack.Screen name = "Calendars" component={CalendarsScreen}/>
-      </Stack.Navigator> */}
 
-      {/* <TabNavigator/> */}
-
-      <Stack.Navigator screenOptions={{hedaerShown: false}}>
+      <Stack.Navigator screenOptions={{headerShown: false}}>
 
         <Stack.Screen
           name="MainTabs"

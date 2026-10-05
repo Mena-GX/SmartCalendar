@@ -5,10 +5,8 @@ import { View, Text, TouchableOpacity } from 'react-native'
 
 import HomeScreen from './HomeScreen';
 import NotificationScreen from './NotificationScreen';
-// import CreateScreen from './CreateScreen';
 import ProfileScreen from './ProfileScreen';
 import CalendarsScreen from './CalendarsScreen';
-import ButtonScreen from './ButtonScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -42,7 +40,6 @@ export default function TabNavigator({ navigation }){
                 },
             })}
             >
-                <Tab.Screen name="Button" component={ButtonScreen}/>
                 <Tab.Screen name="Home" component={HomeScreen}/>
                 <Tab.Screen name="Calendars" component={CalendarsScreen}/>           
                 <Tab.Screen 
@@ -67,9 +64,9 @@ export default function TabNavigator({ navigation }){
                 <View
                     style={{
                         position: 'absolute',
-                        bottom: 70,
+                        bottom: 100,
                         alignSelf: 'center',
-                        backgroundColor: 'white',
+                        //backgroundColor: 'white',
                         borderRadius: 15,
                         padding: 10,
                     }}
@@ -80,7 +77,13 @@ export default function TabNavigator({ navigation }){
                             navigation.navigate('CreateCalendar');
                         }}
                     >
-                        <Text>Calendar</Text>
+                        <Text
+                            style={{
+                                textAlign: 'center',
+                                margin: 10,
+                                fontSize: 15,
+                            }}
+                        >Calendar</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -89,7 +92,13 @@ export default function TabNavigator({ navigation }){
                             navigation.navigate('CreateEvent');
                         }}
                     >
-                        <Text>Event</Text>
+                        <Text
+                            style={{
+                                textAlign: 'center',
+                                margin: 10,
+                                fontSize: 15,
+                            }}
+                        >Event</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
@@ -98,7 +107,13 @@ export default function TabNavigator({ navigation }){
                             navigation.navigate('CreateGroup');
                         }}
                     >
-                        <Text>Group</Text>
+                        <Text
+                            style={{
+                                textAlign: 'center',
+                                margin: 10,
+                                fontSize: 15,
+                            }}
+                        >Group</Text>
                     </TouchableOpacity>
                 </View>
             )}

@@ -5,7 +5,6 @@ import Entypo from '@expo/vector-icons/Entypo';
 export default function ProfileScreen(){
     return(
         <View style={styles.container}>
-            {/* <Text style={styles.title}>Profile</Text> */}
 
             <View style={styles.profilePicture}>
                 <Image
@@ -102,7 +101,7 @@ const styles = StyleSheet.create({
     },
 
     deleteButton: {
-        padding: 10,
+        //padding: 10,
         margin: 10,
         width: '100%',
         height: 70,
