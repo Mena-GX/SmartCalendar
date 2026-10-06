@@ -1,0 +1,155 @@
+CREATE TABLE public.profiles (
+    id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    username TEXT UNIQUE NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+
+CREATE TYPE calendar_visibility AS ENUM (
+    'private',
+    'public'
+);
+
+CREATE TABLE public.calendars (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    is_favorite BOOLEAN NOT NULL DEFAULT false,
+    visibility calendar_visibility NOT NULL DEFAULT 'private',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX calendars_user_id_idx ON public.calendars (user_id);
+
+
+CREATE TYPE event_colors AS ENUM (
+    'red',
+    'blue',
+    'green'
+);
+
+CREATE TYPE event_priorities AS ENUM (
+    'normal',
+    'important'
+);
+
+CREATE TABLE public.events (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    calendar_id UUID NOT NULL REFERENCES public.calendars(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    start_time TIMESTAMPTZ NOT NULL,
+    end_time TIMESTAMPTZ,
+    location_name TEXT,
+    latitude NUMERIC(9, 6) CHECK (latitude BETWEEN -90 AND 90),
+    longitude NUMERIC(9, 6) CHECK (longitude BETWEEN -180 AND 180),
+    color event_colors DEFAULT 'red',
+    priority event_priorities DEFAULT 'normal',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT valid_event_time_range CHECK (end_time IS NULL OR end_time >= start_time)
+);
+
+CREATE INDEX events_calendar_id_start_time_idx ON public.events (calendar_id, start_time);
+
+
+CREATE TYPE friendship_status AS ENUM (
+    'pending',
+    'accepted',
+    'rejected'
+);
+
+CREATE TABLE public.friendships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    sender_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    receiver_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    status friendship_status NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT no_self_friendship CHECK (sender_id != receiver_id)
+);
+
+CREATE UNIQUE INDEX unique_friendship_pair 
+ON public.friendships (LEAST(sender_id, receiver_id), GREATEST(sender_id, receiver_id));
+
+CREATE INDEX friendships_sender_id_idx ON public.friendships (sender_id);
+CREATE INDEX friendships_receiver_id_idx ON public.friendships (receiver_id);
+
+
+CREATE TABLE public.groups (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    created_by UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX groups_created_by_idx ON public.groups (created_by);
+
+
+CREATE TYPE member_roles AS ENUM (
+    'admin',
+    'member'
+);
+
+CREATE TABLE public.group_members (
+    group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    role member_roles NOT NULL DEFAULT 'member',
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (group_id, user_id)
+);
+
+CREATE INDEX group_members_user_id_idx ON public.group_members (user_id);
+
+CREATE OR REPLACE FUNCTION public.handle_new_group()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    INSERT INTO public.group_members (group_id, user_id, role)
+    VALUES (NEW.id, NEW.created_by, 'admin');
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER on_group_created
+AFTER INSERT ON public.groups
+FOR EACH ROW EXECUTE FUNCTION public.handle_new_group();
+
+
+CREATE TYPE event_invite_status AS ENUM (
+    'pending',
+    'accepted',
+    'rejected'
+);
+
+CREATE TABLE public.event_invitations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+    invited_user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    status event_invite_status NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    -- Prevent duplicate invitations for the same event and user
+    CONSTRAINT unique_event_invite UNIQUE (event_id, invited_user_id)
+);
+
+CREATE INDEX event_invitations_event_id_idx ON public.event_invitations (event_id);
+CREATE INDEX event_invitations_invited_user_id_idx ON public.event_invitations (invited_user_id);
+
+
+CREATE TABLE public.notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    event_id UUID REFERENCES public.events(id) ON DELETE CASCADE,
+    message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Fast lookup for user notifications ordered by newest first
+CREATE INDEX notifications_user_id_created_at_idx ON public.notifications (user_id, created_at DESC);
+CREATE INDEX notifications_event_id_idx ON public.notifications (event_id);
