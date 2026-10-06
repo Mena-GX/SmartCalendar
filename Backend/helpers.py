@@ -4,7 +4,7 @@ import os
 
 load_dotenv()
 
-def get_client():
+def get_client() -> Client:
     return create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_PUBLISHABLE_KEY"))
 
 
