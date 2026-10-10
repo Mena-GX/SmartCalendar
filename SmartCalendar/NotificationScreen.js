@@ -42,25 +42,25 @@ export default function NotificationScreen(){
             {/* if the length of the notifications array is 0 then return the blank UI state*/}
             {notifications.length === 0 ? (
                 <View style={styles.detailsContainer}>
-                <Ionicons name="notifications-outline" size={45} color="black" style={styles.notificationIcon}/>
+                    <Ionicons name="notifications-outline" size={45} color="black" style={styles.notificationIcon}/>
 
-                <Text style={styles.details}>
-                    You're all caught up!
-                </Text>
+                    <Text style={styles.details}>
+                        You're all caught up!
+                    </Text>
 
-                <Text style={styles.details}>
-                    You don't have any new notifications right now.
-                </Text>
+                    <Text style={styles.details}>
+                        You don't have any new notifications right now.
+                    </Text>
 
-                <Pressable 
-                style={styles.backButton}
-                onPress={() => {
-                            //navigate back to homescreen here
-                        }}
-                >
-                    <Text style={styles.backButtonText}>Back to Calendar</Text>
-                </Pressable>
-            </View>
+                    <Pressable 
+                    style={styles.backButton}
+                    onPress={() => {
+                                //navigate back to homescreen here
+                            }}
+                    >
+                        <Text style={styles.backButtonText}>Back to Calendar</Text>
+                    </Pressable>
+                </View>
             // Else if return the notifications one by one in a card format
             ) : (
                 <View style={styles.container}>

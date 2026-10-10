@@ -11,7 +11,7 @@ import CalendarsScreen from './CalendarsScreen';
 const Tab = createBottomTabNavigator();
 
 export default function TabNavigator({ navigation }){
-    const [createMenuOpen, ssetCreateMenuOpen] = useState(false);
+    const [createMenuOpen, setCreateMenuOpen] = useState(false);
 
     return (
         <View style={{flex: 1}}>
@@ -50,7 +50,7 @@ export default function TabNavigator({ navigation }){
                         <TouchableOpacity
                             {...props}
                             onPress={() => 
-                                ssetCreateMenuOpen(!createMenuOpen)
+                                setCreateMenuOpen(!createMenuOpen)
                             }
                         />
                     ),
@@ -73,7 +73,7 @@ export default function TabNavigator({ navigation }){
                 >
                     <TouchableOpacity
                         onPress={() => {
-                            ssetCreateMenuOpen(false);
+                            setCreateMenuOpen(false);
                             navigation.navigate('CreateCalendar');
                         }}
                     >
@@ -88,7 +88,7 @@ export default function TabNavigator({ navigation }){
 
                     <TouchableOpacity
                         onPress={() => {
-                            ssetCreateMenuOpen(false);
+                            setCreateMenuOpen(false);
                             navigation.navigate('CreateEvent');
                         }}
                     >
@@ -103,7 +103,7 @@ export default function TabNavigator({ navigation }){
 
                     <TouchableOpacity
                         onPress={() => {
-                            ssetCreateMenuOpen(false);
+                            setCreateMenuOpen(false);
                             navigation.navigate('CreateGroup');
                         }}
                     >
