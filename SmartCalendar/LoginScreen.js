@@ -9,7 +9,7 @@ import {
   TouchableWithoutFeedback,
 } from 'react-native';
 
-export default function LoginScreen({ onSkip }) {
+export default function LoginScreen({ onSkip, onSignUp }) {
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
         <View style={styles.container}>
@@ -49,6 +49,24 @@ export default function LoginScreen({ onSkip }) {
         {/* Temporary skip button */}
         <Pressable onPress={onSkip}>
             <Text style={styles.skipText}>Skip for now</Text>
+        </Pressable>
+
+        {/* Sign Up navigation */}
+        <Pressable
+          onPress={onSignUp}
+          style={{ alignItems: 'center', marginTop: 18 }}
+        >
+          <Text style={{ fontSize: 15, color: '#333' }}>
+            Don't have an account?{' '}
+            <Text
+              style={{
+                fontWeight: '700',
+                textDecorationLine: 'underline',
+              }}
+            >
+              Sign Up
+            </Text>
+          </Text>
         </Pressable>
         </View>
     </TouchableWithoutFeedback>

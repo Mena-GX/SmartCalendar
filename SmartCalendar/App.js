@@ -10,6 +10,7 @@ import CreateCalendarScreen from './CreateCalendarScreen';
 import CreateEventScreen from './CreateEventScreen';
 import CreateGroupScreen from './CreateGroupScreen';
 import { EventProvider } from './EventContext';
+import SignUpScreen from './SignUpScreen';
 
 
 export default function App() {
@@ -17,13 +18,27 @@ export default function App() {
 
   const [loading, setLoading] = useState(true);
   const [enteredApp, setEnteredApp] = useState(false);
+  const [showSignUp, setShowSignUp] = useState(false);
 
   if (loading) {
     return <LoadingScreen onFinish={() => setLoading(false)} />;
   }
 
   if (!enteredApp) {
-    return <LoginScreen onSkip={() => setEnteredApp(true)} />;
+    if (showSignUp) {
+      return (
+        <SignUpScreen
+          onBackToLogin={() => setShowSignUp(false)}
+        />
+      );
+    }
+
+    return (
+      <LoginScreen
+        onSkip={() => setEnteredApp(true)}
+        onSignUp={() => setShowSignUp(true)}
+      />
+    );
   }
 
   return (
