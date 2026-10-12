@@ -8,7 +8,7 @@ import {
 import * as Haptics from 'expo-haptics';
 
 export default function LoadingScreen({ onFinish }) {
-  const letters = 'Friend Calendar'.split('');
+  const letters = 'Smart Calendar'.split('');
 
   // One animation value for each letter
   const letterAnimations = useRef(

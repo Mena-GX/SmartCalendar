@@ -14,7 +14,7 @@ export default function LoginScreen({ onSkip }) {
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
         <View style={styles.container}>
         {/* App title */}
-        <Text style={styles.title}>Friend Calendar</Text>
+        <Text style={styles.title}>Smart Calendar</Text>
 
         {/* Login heading */}
         <Text style={styles.subtitle}>Login to your Account</Text>
