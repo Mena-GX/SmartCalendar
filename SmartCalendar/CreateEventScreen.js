@@ -1,8 +1,8 @@
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+
 import {
   Alert,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +18,18 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useEvents } from './EventContext';
 
+// Event colors
+// Keep "hex" instead of "value" to avoid Reanimated warnings.
+const EVENT_COLORS = [
+  { name: 'Gray', hex: '#808080' },
+  { name: 'Red', hex: '#EF4444' },
+  { name: 'Orange', hex: '#F97316' },
+  { name: 'Yellow', hex: '#EAB308' },
+  { name: 'Green', hex: '#22C55E' },
+  { name: 'Blue', hex: '#3B82F6' },
+  { name: 'Purple', hex: '#A855F7' },
+];
+
 // Get today's date in local time
 const getToday = () => {
   const d = new Date();
@@ -31,30 +43,25 @@ const getToday = () => {
   );
 };
 
-// Format time as 9:00 AM or 1:30 PM
-const formatTime = (date) => {
-  return date.toLocaleTimeString('en-US', {
+// Format time for display
+const formatTime = (date) =>
+  date.toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
   });
-};
 
-// Convert time into minutes for comparison
-const getMinutes = (date) => {
-  return date.getHours() * 60 + date.getMinutes();
-};
+// Convert time to minutes for validation
+const getMinutes = (date) =>
+  date.getHours() * 60 + date.getMinutes();
 
 // Format time as HH:MM for storage
-const formatTime24 = (date) => {
-  return (
-    String(date.getHours()).padStart(2, '0') +
-    ':' +
-    String(date.getMinutes()).padStart(2, '0')
-  );
-};
+const formatTime24 = (date) =>
+  String(date.getHours()).padStart(2, '0') +
+  ':' +
+  String(date.getMinutes()).padStart(2, '0');
 
-// Convert stored HH:MM time back into a Date object
+// Convert stored HH:MM to a Date object
 const parseStoredTime = (time, fallbackHour) => {
   if (!time) {
     return new Date(2026, 0, 1, fallbackHour, 0);
@@ -68,19 +75,19 @@ const parseStoredTime = (time, fallbackHour) => {
 export default function CreateEventScreen({ navigation, route }) {
   const { events, addEvent, updateEvent } = useEvents();
 
-  // Determine whether this screen is creating or editing
+  // Create / Edit mode
   const eventId = route?.params?.eventId;
+
   const isEditMode =
     route?.params?.mode === 'edit' && eventId != null;
 
-  // Find the original event when editing
   const existingEvent = isEditMode
     ? events.find(
         (event) => String(event.id) === String(eventId)
       )
     : null;
 
-  // Initial values for creating or editing
+  // Initial values
   const [initialValues] = useState(() => ({
     title: existingEvent?.title || '',
     date: existingEvent?.date || getToday(),
@@ -88,9 +95,10 @@ export default function CreateEventScreen({ navigation, route }) {
     endTime: existingEvent?.endTime || '10:00',
     description: existingEvent?.description || '',
     calendarId: existingEvent?.calendarId || 'personal',
+    color: existingEvent?.color || '#808080',
   }));
 
-  // Event form state
+  // Form state
   const [title, setTitle] = useState(initialValues.title);
   const [date, setDate] = useState(initialValues.date);
 
@@ -106,35 +114,53 @@ export default function CreateEventScreen({ navigation, route }) {
     initialValues.description
   );
 
-  // Calendar / group selection
+  const [selectedColor, setSelectedColor] = useState(
+    initialValues.color
+  );
+
   const [selectedCalendar, setSelectedCalendar] = useState(
     initialValues.calendarId
   );
 
+  // Dropdown and picker visibility
   const [showCalendarOptions, setShowCalendarOptions] =
     useState(false);
 
-  // Picker visibility
   const [showCalendar, setShowCalendar] = useState(false);
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
 
-  // Prevent repeated submissions
   const [isSaving, setIsSaving] = useState(false);
 
-  // Enable button only when a title exists
-  const isSaveEnabled = title.trim().length > 0 && !isSaving;
+  // Scroll position for the Description field
+  const scrollViewRef = useRef(null);
+  const descriptionPosition = useRef(0);
 
-  // Check for unsaved changes
+  const scrollToDescription = () => {
+    scrollViewRef.current?.scrollTo({
+      y: Math.max(0, descriptionPosition.current - 30),
+      animated: true,
+    });
+  };
+
+  const handleDescriptionFocus = () => {
+    requestAnimationFrame(scrollToDescription);
+  };
+
+  // Validation
+  const isSaveEnabled =
+    title.trim().length > 0 && !isSaving;
+
   const hasChanges =
     title !== initialValues.title ||
     description !== initialValues.description ||
     date !== initialValues.date ||
     formatTime24(startTime) !== initialValues.startTime ||
     formatTime24(endTime) !== initialValues.endTime ||
-    selectedCalendar !== initialValues.calendarId;
+    selectedCalendar !== initialValues.calendarId ||
+    selectedColor !== initialValues.color;
 
-  // Handle back button
+  // Back button with unsaved changes warning
   const handleBack = () => {
     if (!hasChanges) {
       navigation.goBack();
@@ -158,41 +184,35 @@ export default function CreateEventScreen({ navigation, route }) {
     );
   };
 
-  // Handle start time selection
+  // Start time picker
   const handleStartTimeChange = (event, selectedTime) => {
     if (Platform.OS === 'android') {
       setShowStartPicker(false);
     }
 
-    if (event.type === 'dismissed') {
-      return;
-    }
+    if (event.type === 'dismissed') return;
 
     if (selectedTime) {
       setStartTime(selectedTime);
     }
   };
 
-  // Handle end time selection
+  // End time picker
   const handleEndTimeChange = (event, selectedTime) => {
     if (Platform.OS === 'android') {
       setShowEndPicker(false);
     }
 
-    if (event.type === 'dismissed') {
-      return;
-    }
+    if (event.type === 'dismissed') return;
 
     if (selectedTime) {
       setEndTime(selectedTime);
     }
   };
 
-  // Create a new event or update an existing event
+  // Save new or edited event
   const handleSave = async () => {
-    if (!isSaveEnabled) {
-      return;
-    }
+    if (!isSaveEnabled) return;
 
     if (getMinutes(endTime) <= getMinutes(startTime)) {
       Alert.alert(
@@ -218,16 +238,20 @@ export default function CreateEventScreen({ navigation, route }) {
       description: description.trim(),
       calendarId: selectedCalendar,
       groupId: existingEvent?.groupId || null,
+      color: selectedColor,
     };
 
     try {
       setIsSaving(true);
 
       if (isEditMode) {
-        // Update the original event instead of creating a new one
         await updateEvent(eventId, eventDetails);
 
-        console.log('Event updated:', eventId, eventDetails);
+        console.log(
+          'Event updated:',
+          eventId,
+          eventDetails
+        );
 
         Alert.alert(
           'Event Updated',
@@ -240,7 +264,6 @@ export default function CreateEventScreen({ navigation, route }) {
           ]
         );
       } else {
-        // Create a new event
         const savedEvent = await addEvent(eventDetails);
 
         console.log('Event created:', savedEvent);
@@ -268,7 +291,7 @@ export default function CreateEventScreen({ navigation, route }) {
     }
   };
 
-  // Prevent editing an event that no longer exists
+  // Missing event in Edit mode
   if (isEditMode && !existingEvent) {
     return (
       <View style={styles.missingEventContainer}>
@@ -280,17 +303,16 @@ export default function CreateEventScreen({ navigation, route }) {
           style={styles.createButton}
           onPress={() => navigation.goBack()}
         >
-          <Text style={styles.createButtonText}>Go Back</Text>
+          <Text style={styles.createButtonText}>
+            Go Back
+          </Text>
         </Pressable>
       </View>
     );
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <Pressable
@@ -313,9 +335,16 @@ export default function CreateEventScreen({ navigation, route }) {
         <View style={styles.headerSpacer} />
       </View>
 
+      {/* Main form */}
       <ScrollView
+        ref={scrollViewRef}
+        style={{ flex: 1 }}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={
+          Platform.OS === 'ios' ? 'interactive' : 'on-drag'
+        }
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
       >
         {/* Event Title */}
         <Text style={styles.label}>
@@ -478,7 +507,7 @@ export default function CreateEventScreen({ navigation, route }) {
           </View>
         )}
 
-        {/* Calendar / Group Selection */}
+        {/* Calendar Selection */}
         <Text style={styles.label}>
           Calendar
           <Text style={styles.required}> *</Text>
@@ -520,7 +549,7 @@ export default function CreateEventScreen({ navigation, route }) {
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
             >
-              {/* Personal Calendar - Available */}
+              {/* Personal Calendar */}
               <Pressable
                 style={styles.calendarOption}
                 onPress={() => {
@@ -553,7 +582,7 @@ export default function CreateEventScreen({ navigation, route }) {
                 )}
               </Pressable>
 
-              {/* Placeholder Groups - Disabled */}
+              {/* Future group calendars */}
               {['Group 1', 'Group 2'].map((group) => (
                 <View
                   key={group}
@@ -589,27 +618,80 @@ export default function CreateEventScreen({ navigation, route }) {
           </View>
         )}
 
+        {/* Event Color */}
+        <Text style={styles.label}>
+          Event Color
+        </Text>
+
+        <View style={styles.eventColorRow}>
+          {EVENT_COLORS.map((colorOption) => (
+            <Pressable
+              key={colorOption.hex}
+              onPress={() =>
+                setSelectedColor(colorOption.hex)
+              }
+              style={[
+                styles.eventColorOption,
+                {
+                  backgroundColor: colorOption.hex,
+                },
+                selectedColor === colorOption.hex &&
+                  styles.eventColorSelected,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={
+                `${colorOption.name} event color`
+              }
+              accessibilityState={{
+                selected:
+                  selectedColor === colorOption.hex,
+              }}
+            >
+              {selectedColor === colorOption.hex && (
+                <Ionicons
+                  name="checkmark"
+                  size={22}
+                  color="#FFFFFF"
+                />
+              )}
+            </Pressable>
+          ))}
+        </View>
+
         {/* Description */}
         <Text style={styles.label}>
           Description (Optional)
         </Text>
 
-        <TextInput
-          style={[styles.input, styles.description]}
-          placeholder="Add event details..."
-          placeholderTextColor="#888"
-          multiline
-          textAlignVertical="top"
-          value={description}
-          onChangeText={setDescription}
-          maxLength={1000}
-        />
+        <View
+          onLayout={(event) => {
+            descriptionPosition.current =
+              event.nativeEvent.layout.y;
+          }}
+        >
+          <TextInput
+            style={[styles.input, styles.description]}
+            placeholder="Add event details..."
+            placeholderTextColor="#888"
+            multiline={true}
+            scrollEnabled={true}
+            textAlignVertical="top"
+            value={description}
+            onChangeText={setDescription}
+            onFocus={handleDescriptionFocus}
+            autoCorrect={true}
+            spellCheck={true}
+            autoCapitalize="sentences"
+            maxLength={1000}
+          />
+        </View>
 
-        {/* Save / Create Event Button */}
+        {/* Save Button */}
         <Pressable
           style={[
             styles.createButton,
-            !isSaveEnabled && styles.createButtonDisabled,
+            !isSaveEnabled &&
+              styles.createButtonDisabled,
           ]}
           onPress={handleSave}
           disabled={!isSaveEnabled}
@@ -635,9 +717,10 @@ export default function CreateEventScreen({ navigation, route }) {
           </Text>
         </Pressable>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
+
 
 const styles = StyleSheet.create({
   container: {
@@ -689,7 +772,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 22,
     paddingTop: 20,
-    paddingBottom: 50,
+    paddingBottom: 120,
   },
 
   label: {
@@ -822,6 +905,27 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
     color: '#AAAAAA',
+  },
+
+  eventColorRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    marginTop: 6,
+    marginBottom: 10,
+  },
+
+  eventColorOption: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  eventColorSelected: {
+    borderWidth: 3,
+    borderColor: '#333333',
   },
 
   description: {
