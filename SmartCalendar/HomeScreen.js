@@ -4,6 +4,7 @@ import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
 import AntDesign from '@expo/vector-icons/AntDesign';
 import { useEvents } from './EventContext';
+import EventDetailsScreen from './EventDetailsScreen';
 
 export default function HomeScreen(){
     const { events } = useEvents();
@@ -12,6 +13,12 @@ export default function HomeScreen(){
     const [calendarView, setCalendarView] = useState('month');
 
     const [selectedDate, setSelectedDate] = useState(null);
+    
+    const [selectedEventId, setSelectedEventId] = useState(null);
+
+    const selectedEvent = events.find(
+        (event) => String(event.id) === selectedEventId
+    );
 
     const [currentMonth, setCurrentMonth] = useState(new Date());
 
@@ -221,6 +228,9 @@ export default function HomeScreen(){
                         events={timelineEvents}
                         initialDate={selectedDate}
                         key={selectedDate}
+                        onPressEvent={(event) => {
+                            setSelectedEventId(String(event.id));
+                        }}
                     >
                         <CalendarBody   
                         />
@@ -228,7 +238,21 @@ export default function HomeScreen(){
 
                 </View>
             )}
-                
+            
+            <EventDetailsScreen
+                visible={selectedEventId !== null}
+                event={selectedEvent}
+                onClose={() => setSelectedEventId(null)}
+                onEdit={() => {
+                    // Editing will be implemented next
+                    setSelectedEventId(null);
+                }}
+                onDelete={() => {
+                    // Deletion will be implemented next
+                    setSelectedEventId(null);
+                }}
+            />
+
         </View>
     );
 }
