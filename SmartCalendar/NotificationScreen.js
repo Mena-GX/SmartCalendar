@@ -35,8 +35,14 @@ export default function NotificationScreen(){
                     Notifications
                 </Text>
 
-                <Ionicons name="settings-outline" size={24} color="black"/>
-
+                <Pressable
+                    onPress={() => {
+                        //open sidebar
+                    }}
+                >
+                    <Ionicons name="settings-outline" size={24} color="black"/>
+                </Pressable>
+                
             </View>
 
             {/* if the length of the notifications array is 0 then return the blank UI state*/}
@@ -67,7 +73,7 @@ export default function NotificationScreen(){
                     <FlatList
                         data={notifications}
                         keyExtractor={(item) => item.id}
-                        renderItem={({ item}) => (
+                        renderItem={({item}) => (
                             <View style={styles.notificationCard}>
                                 <View style={styles.notificationCardHeader}>
                                     <Text 
