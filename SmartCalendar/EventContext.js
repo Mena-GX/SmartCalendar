@@ -47,6 +47,15 @@ export function EventProvider({ children }) {
     };
   };
 
+  // Delete an existing event
+  const deleteEvent = async (eventId) => {
+    setEvents((previousEvents) =>
+      previousEvents.filter(
+        (event) => String(event.id) !== String(eventId)
+      )
+    );
+  };
+
   // Retrieve events for a selected date
   const getEventsByDate = (date) => {
     return events.filter((event) => event.date === date);
@@ -58,6 +67,7 @@ export function EventProvider({ children }) {
         events,
         addEvent,
         updateEvent,
+        deleteEvent,
         getEventsByDate,
       }}
     >

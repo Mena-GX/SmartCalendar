@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Pressable, ScrollView } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView, Alert } from 'react-native';
 import React, { useMemo, useState } from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -7,7 +7,7 @@ import { useEvents } from './EventContext';
 import EventDetailsScreen from './EventDetailsScreen';
 
 export default function HomeScreen({ navigation }) {
-    const { events } = useEvents();
+    const { events, deleteEvent } = useEvents();
     //month = calendar view
     //day = day view with timeline
     const [calendarView, setCalendarView] = useState('month');
@@ -255,8 +255,36 @@ export default function HomeScreen({ navigation }) {
                     }
                 }}
                 onDelete={() => {
-                    // Deletion will be implemented next
-                    setSelectedEventId(null);
+                    if (!selectedEvent) return;
+
+                    const eventToDelete = selectedEvent;
+
+                    Alert.alert(
+                        'Delete Event?',
+                        `Are you sure you want to delete "${eventToDelete.title}"? This cannot be undone.`,
+                        [
+                            {
+                                text: 'Cancel',
+                                style: 'cancel',
+                            },
+                            {
+                                text: 'Delete',
+                                style: 'destructive',
+                                onPress: async () => {
+                                    try {
+                                        await deleteEvent(eventToDelete.id);
+                                        setSelectedEventId(null);
+                                    } catch (error) {
+                                        console.error('Failed to delete event:', error);
+                                        Alert.alert(
+                                            'Error',
+                                            'Could not delete the event. Please try again.'
+                                        );
+                                    }
+                                },
+                            },
+                        ]
+                    );
                 }}
             />
 
