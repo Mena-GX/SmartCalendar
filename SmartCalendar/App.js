@@ -9,6 +9,7 @@ import TabNavigator from './TabNavigator';
 import CreateCalendarScreen from './CreateCalendarScreen';
 import CreateEventScreen from './CreateEventScreen';
 import CreateGroupScreen from './CreateGroupScreen';
+import { EventProvider } from './EventContext';
 
 
 export default function App() {
@@ -26,32 +27,34 @@ export default function App() {
   }
 
   return (
-    <NavigationContainer>
+    <EventProvider>
+      <NavigationContainer>
 
-      <Stack.Navigator screenOptions={{headerShown: false}}>
+        <Stack.Navigator screenOptions={{headerShown: false}}>
 
-        <Stack.Screen
-          name="MainTabs"
-          component={TabNavigator}
-        />
+          <Stack.Screen
+            name="MainTabs"
+            component={TabNavigator}
+          />
 
-        <Stack.Screen
-          name="CreateCalendar"
-          component={CreateCalendarScreen}
-        />
+          <Stack.Screen
+            name="CreateCalendar"
+            component={CreateCalendarScreen}
+          />
 
-        <Stack.Screen
-          name="CreateEvent"
-          component={CreateEventScreen}
-        />
+          <Stack.Screen
+            name="CreateEvent"
+            component={CreateEventScreen}
+          />
 
-        <Stack.Screen
-          name="CreateGroup"
-          component={CreateGroupScreen}
-        />
+          <Stack.Screen
+            name="CreateGroup"
+            component={CreateGroupScreen}
+          />
 
-      </Stack.Navigator>
-    </NavigationContainer>
+        </Stack.Navigator>
+      </NavigationContainer>
+    </EventProvider>
   );
 }
 
