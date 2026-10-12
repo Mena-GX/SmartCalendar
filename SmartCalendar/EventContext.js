@@ -27,6 +27,26 @@ export function EventProvider({ children }) {
     return newEvent;
   };
 
+  // Update an existing event
+  const updateEvent = async (eventId, updatedDetails) => {
+    setEvents((previousEvents) =>
+      previousEvents.map((event) =>
+        String(event.id) === String(eventId)
+          ? {
+              ...event,
+              ...updatedDetails,
+              id: event.id,
+            }
+          : event
+      )
+    );
+
+    return {
+      ...updatedDetails,
+      id: eventId,
+    };
+  };
+
   // Retrieve events for a selected date
   const getEventsByDate = (date) => {
     return events.filter((event) => event.date === date);
@@ -37,6 +57,7 @@ export function EventProvider({ children }) {
       value={{
         events,
         addEvent,
+        updateEvent,
         getEventsByDate,
       }}
     >

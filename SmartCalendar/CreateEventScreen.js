@@ -16,7 +16,6 @@ import { Calendar } from 'react-native-calendars';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 
-// Shared event storage
 import { useEvents } from './EventContext';
 
 // Get today's date in local time
@@ -55,28 +54,65 @@ const formatTime24 = (date) => {
   );
 };
 
-export default function CreateEventScreen({ navigation }) {
-  // Access shared event storage
-  const { addEvent } = useEvents();
+// Convert stored HH:MM time back into a Date object
+const parseStoredTime = (time, fallbackHour) => {
+  if (!time) {
+    return new Date(2026, 0, 1, fallbackHour, 0);
+  }
+
+  const [hours, minutes] = time.split(':').map(Number);
+
+  return new Date(2026, 0, 1, hours, minutes);
+};
+
+export default function CreateEventScreen({ navigation, route }) {
+  const { events, addEvent, updateEvent } = useEvents();
+
+  // Determine whether this screen is creating or editing
+  const eventId = route?.params?.eventId;
+  const isEditMode =
+    route?.params?.mode === 'edit' && eventId != null;
+
+  // Find the original event when editing
+  const existingEvent = isEditMode
+    ? events.find(
+        (event) => String(event.id) === String(eventId)
+      )
+    : null;
+
+  // Initial values for creating or editing
+  const [initialValues] = useState(() => ({
+    title: existingEvent?.title || '',
+    date: existingEvent?.date || getToday(),
+    startTime: existingEvent?.startTime || '09:00',
+    endTime: existingEvent?.endTime || '10:00',
+    description: existingEvent?.description || '',
+    calendarId: existingEvent?.calendarId || 'personal',
+  }));
 
   // Event form state
-  const [title, setTitle] = useState('');
-  const [initialDate] = useState(getToday);
-  const [date, setDate] = useState(initialDate);
+  const [title, setTitle] = useState(initialValues.title);
+  const [date, setDate] = useState(initialValues.date);
 
-  const [startTime, setStartTime] = useState(
-    () => new Date(2026, 0, 1, 9, 0)
+  const [startTime, setStartTime] = useState(() =>
+    parseStoredTime(initialValues.startTime, 9)
   );
 
-  const [endTime, setEndTime] = useState(
-    () => new Date(2026, 0, 1, 10, 0)
+  const [endTime, setEndTime] = useState(() =>
+    parseStoredTime(initialValues.endTime, 10)
   );
 
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(
+    initialValues.description
+  );
 
   // Calendar / group selection
-  const [selectedCalendar, setSelectedCalendar] = useState('personal');
-  const [showCalendarOptions, setShowCalendarOptions] = useState(false);
+  const [selectedCalendar, setSelectedCalendar] = useState(
+    initialValues.calendarId
+  );
+
+  const [showCalendarOptions, setShowCalendarOptions] =
+    useState(false);
 
   // Picker visibility
   const [showCalendar, setShowCalendar] = useState(false);
@@ -86,17 +122,17 @@ export default function CreateEventScreen({ navigation }) {
   // Prevent repeated submissions
   const [isSaving, setIsSaving] = useState(false);
 
-  // Enable button only when event title exists
-  const isCreateEnabled = title.trim().length > 0 && !isSaving;
+  // Enable button only when a title exists
+  const isSaveEnabled = title.trim().length > 0 && !isSaving;
 
   // Check for unsaved changes
   const hasChanges =
-    title.trim() !== '' ||
-    description.trim() !== '' ||
-    date !== initialDate ||
-    getMinutes(startTime) !== 540 ||
-    getMinutes(endTime) !== 600 ||
-    selectedCalendar !== 'personal';
+    title !== initialValues.title ||
+    description !== initialValues.description ||
+    date !== initialValues.date ||
+    formatTime24(startTime) !== initialValues.startTime ||
+    formatTime24(endTime) !== initialValues.endTime ||
+    selectedCalendar !== initialValues.calendarId;
 
   // Handle back button
   const handleBack = () => {
@@ -106,7 +142,7 @@ export default function CreateEventScreen({ navigation }) {
     }
 
     Alert.alert(
-      'Discard Event?',
+      isEditMode ? 'Discard Changes?' : 'Discard Event?',
       'You have unsaved changes. Are you sure you want to leave?',
       [
         {
@@ -152,9 +188,9 @@ export default function CreateEventScreen({ navigation }) {
     }
   };
 
-  // Create event and save to shared frontend state
-  const handleCreate = async () => {
-    if (!isCreateEnabled) {
+  // Create a new event or update an existing event
+  const handleSave = async () => {
+    if (!isSaveEnabled) {
       return;
     }
 
@@ -166,45 +202,89 @@ export default function CreateEventScreen({ navigation }) {
       return;
     }
 
-    const newEvent = {
+    if (isEditMode && !existingEvent) {
+      Alert.alert(
+        'Event Not Found',
+        'This event is no longer available.'
+      );
+      return;
+    }
+
+    const eventDetails = {
       title: title.trim(),
       date,
       startTime: formatTime24(startTime),
       endTime: formatTime24(endTime),
       description: description.trim(),
       calendarId: selectedCalendar,
-      groupId: null,
+      groupId: existingEvent?.groupId || null,
     };
 
     try {
       setIsSaving(true);
 
-      // Store the event using EventContext.js
-      const savedEvent = await addEvent(newEvent);
+      if (isEditMode) {
+        // Update the original event instead of creating a new one
+        await updateEvent(eventId, eventDetails);
 
-      console.log('Event created:', savedEvent);
+        console.log('Event updated:', eventId, eventDetails);
 
-      Alert.alert(
-        'Event Created',
-        'Your event has been added to your personal calendar!',
-        [
-          {
-            text: 'OK',
-            onPress: () => navigation.goBack(),
-          },
-        ]
-      );
+        Alert.alert(
+          'Event Updated',
+          'Your changes have been saved!',
+          [
+            {
+              text: 'OK',
+              onPress: () => navigation.goBack(),
+            },
+          ]
+        );
+      } else {
+        // Create a new event
+        const savedEvent = await addEvent(eventDetails);
+
+        console.log('Event created:', savedEvent);
+
+        Alert.alert(
+          'Event Created',
+          'Your event has been added to your personal calendar!',
+          [
+            {
+              text: 'OK',
+              onPress: () => navigation.goBack(),
+            },
+          ]
+        );
+      }
     } catch (error) {
-      console.error('Failed to create event:', error);
+      console.error('Failed to save event:', error);
 
       Alert.alert(
         'Error',
-        'Could not create your event. Please try again.'
+        'Could not save your event. Please try again.'
       );
     } finally {
       setIsSaving(false);
     }
   };
+
+  // Prevent editing an event that no longer exists
+  if (isEditMode && !existingEvent) {
+    return (
+      <View style={styles.missingEventContainer}>
+        <Text style={styles.missingEventText}>
+          Event not found.
+        </Text>
+
+        <Pressable
+          style={styles.createButton}
+          onPress={() => navigation.goBack()}
+        >
+          <Text style={styles.createButtonText}>Go Back</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   return (
     <KeyboardAvoidingView
@@ -227,7 +307,7 @@ export default function CreateEventScreen({ navigation }) {
         </Pressable>
 
         <Text style={styles.headerTitle}>
-          Create Event
+          {isEditMode ? 'Edit Event' : 'Create Event'}
         </Text>
 
         <View style={styles.headerSpacer} />
@@ -326,9 +406,7 @@ export default function CreateEventScreen({ navigation }) {
               value={startTime}
               mode="time"
               display={
-                Platform.OS === 'ios'
-                  ? 'spinner'
-                  : 'default'
+                Platform.OS === 'ios' ? 'spinner' : 'default'
               }
               is24Hour={false}
               minuteInterval={1}
@@ -379,9 +457,7 @@ export default function CreateEventScreen({ navigation }) {
               value={endTime}
               mode="time"
               display={
-                Platform.OS === 'ios'
-                  ? 'spinner'
-                  : 'default'
+                Platform.OS === 'ios' ? 'spinner' : 'default'
               }
               is24Hour={false}
               minuteInterval={1}
@@ -529,27 +605,33 @@ export default function CreateEventScreen({ navigation }) {
           maxLength={1000}
         />
 
-        {/* Create Event Button */}
+        {/* Save / Create Event Button */}
         <Pressable
           style={[
             styles.createButton,
-            !isCreateEnabled && styles.createButtonDisabled,
+            !isSaveEnabled && styles.createButtonDisabled,
           ]}
-          onPress={handleCreate}
-          disabled={!isCreateEnabled}
+          onPress={handleSave}
+          disabled={!isSaveEnabled}
           accessibilityRole="button"
           accessibilityState={{
-            disabled: !isCreateEnabled,
+            disabled: !isSaveEnabled,
           }}
         >
           <Text
             style={[
               styles.createButtonText,
-              !isCreateEnabled &&
+              !isSaveEnabled &&
                 styles.createButtonTextDisabled,
             ]}
           >
-            {isSaving ? 'Creating Event...' : 'Create Event'}
+            {isSaving
+              ? isEditMode
+                ? 'Saving Changes...'
+                : 'Creating Event...'
+              : isEditMode
+                ? 'Save Changes'
+                : 'Create Event'}
           </Text>
         </Pressable>
       </ScrollView>
@@ -561,6 +643,20 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+
+  missingEventContainer: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    padding: 24,
+  },
+
+  missingEventText: {
+    fontSize: 18,
+    color: '#555555',
+    textAlign: 'center',
+    marginBottom: 20,
   },
 
   header: {
@@ -733,7 +829,6 @@ const styles = StyleSheet.create({
     paddingTop: 13,
   },
 
-  // Enabled Create Event button
   createButton: {
     backgroundColor: '#555555',
     borderRadius: 11,
@@ -742,7 +837,6 @@ const styles = StyleSheet.create({
     marginTop: 30,
   },
 
-  // Disabled Create Event button
   createButtonDisabled: {
     backgroundColor: '#D3D3D3',
   },

@@ -6,7 +6,7 @@ import AntDesign from '@expo/vector-icons/AntDesign';
 import { useEvents } from './EventContext';
 import EventDetailsScreen from './EventDetailsScreen';
 
-export default function HomeScreen(){
+export default function HomeScreen({ navigation }) {
     const { events } = useEvents();
     //month = calendar view
     //day = day view with timeline
@@ -244,8 +244,15 @@ export default function HomeScreen(){
                 event={selectedEvent}
                 onClose={() => setSelectedEventId(null)}
                 onEdit={() => {
-                    // Editing will be implemented next
+                    const eventToEdit = selectedEvent;
                     setSelectedEventId(null);
+
+                    if (eventToEdit) {
+                        navigation.navigate('CreateEvent', {
+                            mode: 'edit',
+                            eventId: eventToEdit.id,
+                        });
+                    }
                 }}
                 onDelete={() => {
                     // Deletion will be implemented next
