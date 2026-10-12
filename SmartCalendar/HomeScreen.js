@@ -1,10 +1,12 @@
-import { StyleSheet, Text, View, Pressable } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView } from 'react-native';
 import React, { useMemo, useState } from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
 import AntDesign from '@expo/vector-icons/AntDesign';
+import { useEvents } from './EventContext';
 
 export default function HomeScreen(){
+    const { events } = useEvents();
     //month = calendar view
     //day = day view with timeline
     const [calendarView, setCalendarView] = useState('month');
@@ -13,7 +15,55 @@ export default function HomeScreen(){
 
     const [currentMonth, setCurrentMonth] = useState(new Date());
 
-    const formattedDate = new Date(selectedDate + 'T00:00:00');
+    // Mark dates that contain events
+    const markedDates = useMemo(() => {
+        const markings = {};
+
+        events.forEach((event) => {
+            markings[event.date] = {
+                marked: true,
+                dotColor: '#808080',
+            };
+        });
+
+        return markings;
+    }, [events]);
+
+    // Get events for the currently selected date
+    const selectedDateEvents = useMemo(() => {
+        return events
+            .filter((event) => event.date === selectedDate)
+            .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    }, [events, selectedDate]);
+
+    // Convert stored events to Calendar Kit event format
+    const timelineEvents = useMemo(() => {
+        return events.map((event) => ({
+            id: String(event.id),
+            title: event.title,
+            start: {
+                dateTime: `${event.date}T${event.startTime}:00`,
+            },
+            end: {
+                dateTime: `${event.date}T${event.endTime}:00`,
+            },
+            color: '#808080',
+        }));
+    }, [events]);
+
+    // Format 24-hour time into AM/PM
+    const displayTime = (time) => {
+        const [hours, minutes] = time.split(':').map(Number);
+        const period = hours >= 12 ? 'PM' : 'AM';
+        const hour12 = hours % 12 || 12;
+
+        return `${hour12}:${String(minutes).padStart(2, '0')} ${period}`;
+    };
+
+
+    const formattedDate = selectedDate
+    ? new Date(selectedDate + 'T00:00:00')
+    : new Date();
 
     const dayOfWeek = formattedDate.toLocaleDateString('en-US', {
         weekday: 'long',
@@ -51,8 +101,9 @@ export default function HomeScreen(){
                 </View>
 
                 <Calendar
+                    markedDates={markedDates}
                     renderHeader={() => null}
-
+                    
                     hideArrows={true}
 
                     enableSwipeMonths={true}
@@ -121,9 +172,55 @@ export default function HomeScreen(){
                         </View>
                     </View>
                     
+                
+                    
+                    {/* Events for selected day */}
+                    <View style={styles.eventsSection}>
+                        <Text style={styles.eventsHeading}>
+                            Events
+                        </Text>
+
+                        {selectedDateEvents.length === 0 ? (
+                            <Text style={styles.emptyEventsText}>
+                                No events scheduled for this day.
+                            </Text>
+                        ) : (
+                            <ScrollView
+                                style={styles.eventsList}
+                                nestedScrollEnabled
+                            >
+                                {selectedDateEvents.map((event) => (
+                                    <View
+                                        key={event.id}
+                                        style={styles.eventCard}
+                                    >
+                                        <Text style={styles.eventTitle}>
+                                            {event.title}
+                                        </Text>
+
+                                        <Text style={styles.eventTime}>
+                                            {displayTime(event.startTime)}
+                                            {' – '}
+                                            {displayTime(event.endTime)}
+                                        </Text>
+
+                                        {event.description ? (
+                                            <Text style={styles.eventDescription}>
+                                                {event.description}
+                                            </Text>
+                                        ) : null}
+                                    </View>
+                                ))}
+                            </ScrollView>
+                        )}
+                    </View>
+
                     <CalendarContainer 
                         style={styles.dayContainer}
                         numberOfDays={1}
+                        events={timelineEvents}
+                        initialDate={selectedDate}
+                        key={selectedDate}
                     >
                         <CalendarBody   
                         />
@@ -221,6 +318,57 @@ const styles = StyleSheet.create({
   menuIcon: {
     fontSize: 28,
     color: '#222222',
-  }
+  },
+
+  
+  eventsSection: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    maxHeight: 250,
+  },
+
+  eventsHeading: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#222222',
+    marginBottom: 10,
+  },
+
+  eventsList: {
+    maxHeight: 190,
+  },
+
+  eventCard: {
+    backgroundColor: '#F3F3F3',
+    padding: 12,
+    borderRadius: 10,
+    marginBottom: 8,
+    borderLeftWidth: 4,
+    borderLeftColor: '#808080',
+  },
+
+  eventTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#222222',
+  },
+
+  eventTime: {
+    fontSize: 14,
+    color: '#555555',
+    marginTop: 4,
+  },
+
+  eventDescription: {
+    fontSize: 13,
+    color: '#666666',
+    marginTop: 6,
+  },
+
+  emptyEventsText: {
+    fontSize: 14,
+    color: '#888888',
+  },
+
 
 });
