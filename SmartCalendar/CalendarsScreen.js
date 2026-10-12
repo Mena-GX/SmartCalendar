@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View, Pressable, FlatList, Image } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { FlatList } from 'react-native-gesture-handler';
+
 
 export default function CalendarsScreen(){
 
