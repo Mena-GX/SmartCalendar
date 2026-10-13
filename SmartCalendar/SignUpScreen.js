@@ -11,14 +11,21 @@ import {
   View,
 } from 'react-native';
 
+import { useAuth } from './AuthContext';
+
 export default function SignUpScreen({ onBackToLogin }) {
+  const { signUp } = useAuth();
+
+  const [signingUp, setSigningUp] = useState(false);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  const handleSignUp = () => {
+  const handleSignUp = async () => {
+    if (signingUp) return;
+
     if (
       !fullName.trim() ||
       !username.trim() ||
@@ -57,10 +64,27 @@ export default function SignUpScreen({ onBackToLogin }) {
       return;
     }
 
-    Alert.alert(
-      'Sign Up UI Ready',
-      'Your information is valid. Account creation will be enabled when authentication is connected. No account has been created.'
-    );
+    try {
+      setSigningUp(true);
+      const signedIn = await signUp({
+        name: fullName.trim(),
+        username: username.trim(),
+        email: email.trim(),
+        password,
+      });
+
+      if (!signedIn) {
+        Alert.alert(
+          'Check Your Email',
+          'Confirm your email address, then log in.',
+          [{ text: 'OK', onPress: onBackToLogin }]
+        );
+        setSigningUp(false);
+      }
+    } catch (error) {
+      Alert.alert('Sign Up Failed', error.message);
+      setSigningUp(false);
+    }
   };
 
   return (
@@ -153,12 +177,13 @@ export default function SignUpScreen({ onBackToLogin }) {
 
         {/* Sign Up Button */}
         <Pressable
-          style={styles.signUpButton}
+          style={[styles.signUpButton, signingUp && styles.disabled]}
           onPress={handleSignUp}
+          disabled={signingUp}
           accessibilityRole="button"
         >
           <Text style={styles.signUpButtonText}>
-            Sign Up
+            {signingUp ? 'Creating Account...' : 'Sign Up'}
           </Text>
         </Pressable>
 
@@ -223,6 +248,10 @@ const styles = StyleSheet.create({
     padding: 14,
     alignItems: 'center',
     marginTop: 10,
+  },
+
+  disabled: {
+    opacity: 0.5,
   },
 
   signUpButtonText: {

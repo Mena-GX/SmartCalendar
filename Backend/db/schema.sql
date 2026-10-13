@@ -24,12 +24,6 @@ CREATE TABLE public.calendars (
 CREATE INDEX calendars_user_id_idx ON public.calendars (user_id);
 
 
-CREATE TYPE event_colors AS ENUM (
-    'red',
-    'blue',
-    'green'
-);
-
 CREATE TYPE event_priorities AS ENUM (
     'normal',
     'important'
@@ -39,12 +33,13 @@ CREATE TABLE public.events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     calendar_id UUID NOT NULL REFERENCES public.calendars(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
+    description TEXT,
     start_time TIMESTAMPTZ NOT NULL,
     end_time TIMESTAMPTZ,
     location_name TEXT,
     latitude NUMERIC(9, 6) CHECK (latitude BETWEEN -90 AND 90),
     longitude NUMERIC(9, 6) CHECK (longitude BETWEEN -180 AND 180),
-    color event_colors DEFAULT 'red',
+    color TEXT NOT NULL DEFAULT '#808080' CHECK (color ~ '^#[0-9A-Fa-f]{6}$'),
     priority event_priorities DEFAULT 'normal',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 

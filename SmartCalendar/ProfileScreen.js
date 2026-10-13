@@ -2,7 +2,11 @@ import { StyleSheet, Text, View, Pressable, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Entypo from '@expo/vector-icons/Entypo';
 
+import { useAuth } from './AuthContext';
+
 export default function ProfileScreen(){
+    const { user, signOut } = useAuth();
+
     return(
         <View style={styles.container}>
 
@@ -13,11 +17,11 @@ export default function ProfileScreen(){
                 />
             </View>
 
-            <Text style={styles.nameText}>Name LastName</Text>
+            <Text style={styles.nameText}>{user?.name}</Text>
 
-            <Text style={styles.detailText}>Username: @username</Text>
+            <Text style={styles.detailText}>Username: @{user?.username}</Text>
 
-            <Text style={styles.detailText}>Email: email@email.com</Text>
+            <Text style={styles.detailText}>Email: {user?.email}</Text>
 
             <View style={styles.line}/>
 
@@ -35,7 +39,7 @@ export default function ProfileScreen(){
 
             <View style={styles.line}/>
 
-            <Pressable style={styles.button}>
+            <Pressable style={styles.button} onPress={signOut}>
                 <Entypo name="log-out" size={35}/>
                 <Text style={styles.buttonText}>Log Out</Text>
             </Pressable>

@@ -13,6 +13,8 @@ BEGIN
         NEW.email,
         NEW.raw_user_meta_data->>'name'
     );
+    INSERT INTO public.calendars (user_id, name)
+    VALUES (NEW.id, 'Personal');
     RETURN NEW;
 END;
 $$;

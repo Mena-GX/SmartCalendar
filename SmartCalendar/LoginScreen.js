@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  Alert,
   View,
   Text,
   TextInput,
@@ -9,7 +10,33 @@ import {
   TouchableWithoutFeedback,
 } from 'react-native';
 
-export default function LoginScreen({ onSkip, onSignUp }) {
+import { useAuth } from './AuthContext';
+
+export default function LoginScreen({ onSignUp }) {
+  const { signIn } = useAuth();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
+
+  const handleSignIn = async () => {
+    if (!email.trim() || !password) {
+      Alert.alert(
+        'Missing Information',
+        'Please enter your email and password.'
+      );
+      return;
+    }
+
+    try {
+      setSigningIn(true);
+      await signIn(email.trim(), password);
+    } catch (error) {
+      Alert.alert('Sign In Failed', error.message);
+      setSigningIn(false);
+    }
+  };
+
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
         <View style={styles.container}>
@@ -24,6 +51,13 @@ export default function LoginScreen({ onSkip, onSignUp }) {
             style={styles.input}
             placeholder="Email"
             placeholderTextColor="#777"
+            value={email}
+            onChangeText={setEmail}
+            autoComplete="email"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="next"
         />
 
         {/* Password input */}
@@ -31,12 +65,26 @@ export default function LoginScreen({ onSkip, onSignUp }) {
             style={styles.input}
             placeholder="Password"
             placeholderTextColor="#777"
+            value={password}
+            onChangeText={setPassword}
             secureTextEntry
+            autoComplete="current-password"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="done"
+            onSubmitEditing={handleSignIn}
         />
 
-        {/* Sign in placeholder button */}
-        <Pressable style={styles.signInButton}>
-            <Text style={styles.signInText}>Sign In</Text>
+        {/* Sign in button */}
+        <Pressable
+            style={[styles.signInButton, signingIn && styles.disabled]}
+            onPress={handleSignIn}
+            disabled={signingIn}
+            accessibilityRole="button"
+        >
+            <Text style={styles.signInText}>
+                {signingIn ? 'Signing In...' : 'Sign In'}
+            </Text>
         </Pressable>
 
         {/* Google login placeholder */}
@@ -44,11 +92,6 @@ export default function LoginScreen({ onSkip, onSignUp }) {
 
         <Pressable style={styles.googleButton}>
             <Text style={styles.googleText}>G</Text>
-        </Pressable>
-
-        {/* Temporary skip button */}
-        <Pressable onPress={onSkip}>
-            <Text style={styles.skipText}>Skip for now</Text>
         </Pressable>
 
         {/* Sign Up navigation */}
@@ -147,11 +190,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 
-  // Temporary skip
-  skipText: {
-    textAlign: 'center',
-    marginTop: 30,
-    fontSize: 16,
-    textDecorationLine: 'underline',
+  disabled: {
+    opacity: 0.5,
   },
 });

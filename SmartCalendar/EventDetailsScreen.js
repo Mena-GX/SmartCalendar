@@ -70,7 +70,7 @@ export default function EventDetailsScreen({
           <Text style={styles.value}>
             {event.calendarId === 'personal'
               ? 'Personal Calendar'
-              : event.calendarId || 'Calendar'}
+              : event.calendarName || 'Calendar'}
           </Text>
 
           <Text style={styles.label}>Description</Text>

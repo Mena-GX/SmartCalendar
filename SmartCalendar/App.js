@@ -10,21 +10,30 @@ import CreateCalendarScreen from './CreateCalendarScreen';
 import CreateEventScreen from './CreateEventScreen';
 import CreateGroupScreen from './CreateGroupScreen';
 import { EventProvider } from './EventContext';
+import { AuthProvider, useAuth } from './AuthContext';
 import SignUpScreen from './SignUpScreen';
 
+const Stack = createNativeStackNavigator();
 
 export default function App() {
-  const Stack = createNativeStackNavigator();
+  return (
+    <AuthProvider>
+      <RootScreens />
+    </AuthProvider>
+  );
+}
+
+function RootScreens() {
+  const { user, restoring } = useAuth();
 
   const [loading, setLoading] = useState(true);
-  const [enteredApp, setEnteredApp] = useState(false);
   const [showSignUp, setShowSignUp] = useState(false);
 
-  if (loading) {
+  if (loading || restoring) {
     return <LoadingScreen onFinish={() => setLoading(false)} />;
   }
 
-  if (!enteredApp) {
+  if (!user) {
     if (showSignUp) {
       return (
         <SignUpScreen
@@ -35,7 +44,6 @@ export default function App() {
 
     return (
       <LoginScreen
-        onSkip={() => setEnteredApp(true)}
         onSignUp={() => setShowSignUp(true)}
       />
     );

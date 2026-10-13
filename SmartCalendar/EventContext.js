@@ -2,22 +2,33 @@
 import React, {
   createContext,
   useContext,
+  useEffect,
   useState,
 } from 'react';
+
+import { apiFetch, fromApiEvent, toApiEvent } from './api';
 
 const EventContext = createContext(null);
 
 export function EventProvider({ children }) {
   const [events, setEvents] = useState([]);
 
+  // Load the signed-in user's events
+  useEffect(() => {
+    apiFetch('/events/')
+      .then((data) => setEvents(data.events.map(fromApiEvent)))
+      .catch((error) =>
+        console.error('Failed to load events:', error.message)
+      );
+  }, []);
+
   // Add a new event
   const addEvent = async (event) => {
-    const newEvent = {
-      ...event,
-      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      calendarId: event.calendarId || 'personal',
-      groupId: event.groupId || null,
-    };
+    const data = await apiFetch('/events/', {
+      method: 'POST',
+      body: toApiEvent(event),
+    });
+    const newEvent = fromApiEvent(data.event);
 
     setEvents((previousEvents) => [
       ...previousEvents,
@@ -29,26 +40,27 @@ export function EventProvider({ children }) {
 
   // Update an existing event
   const updateEvent = async (eventId, updatedDetails) => {
+    const data = await apiFetch(`/events/${eventId}`, {
+      method: 'PUT',
+      body: toApiEvent(updatedDetails),
+    });
+    const updatedEvent = fromApiEvent(data.event);
+
     setEvents((previousEvents) =>
       previousEvents.map((event) =>
         String(event.id) === String(eventId)
-          ? {
-              ...event,
-              ...updatedDetails,
-              id: event.id,
-            }
+          ? updatedEvent
           : event
       )
     );
 
-    return {
-      ...updatedDetails,
-      id: eventId,
-    };
+    return updatedEvent;
   };
 
   // Delete an existing event
   const deleteEvent = async (eventId) => {
+    await apiFetch(`/events/${eventId}`, { method: 'DELETE' });
+
     setEvents((previousEvents) =>
       previousEvents.filter(
         (event) => String(event.id) !== String(eventId)

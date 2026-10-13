@@ -1,7 +1,24 @@
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required
+from helpers import supabase, auth_required, new_auth_client
 
 auth = Blueprint("auth", __name__)
+
+def user_payload(user):
+    metadata = user.user_metadata or {}
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": metadata.get("name"),
+        "username": metadata.get("username"),
+    }
+
+def session_payload(session):
+    if not session:
+        return None
+    return {
+        "access_token": session.access_token,
+        "refresh_token": session.refresh_token,
+    }
 
 @auth.get('/account')
 @auth_required
@@ -42,7 +59,7 @@ def create_account():
         return {"error": "Missing one or more required fields: username, password, email, name"}, 400
 
     try:
-        response = supabase.auth.sign_up({
+        response = new_auth_client().auth.sign_up({
             "email": email,
             "password": password,
             "options": {
@@ -55,21 +72,11 @@ def create_account():
     except Exception as e:
         return {"error": str(e)}, 400
 
-    user = response.user
-    session = response.session
     return {
         "message": "Account created successfully",
-        "user": {
-            "id": user.id,
-            "email": user.email,
-            "name": name,
-            "username": username
-        },
+        "user": user_payload(response.user),
         # Contains access_token if email confirmation is disabled
-        "session": {
-            "access_token": session.access_token,
-            "refresh_token": session.refresh_token
-        } if session else None
+        "session": session_payload(response.session)
     }, 201
 
 @auth.put('/account')
@@ -82,8 +89,48 @@ def delete_account():
 
 @auth.route('/login', methods=["POST"])
 def login():
-    pass
+    data = request.get_json(silent=True) or request.form
+    email = data.get('email') if data else None
+    password = data.get('password') if data else None
+    if not email or not password:
+        return {"error": "Missing email or password"}, 400
+
+    try:
+        response = new_auth_client().auth.sign_in_with_password({
+            "email": email,
+            "password": password
+        })
+    except Exception as e:
+        return {"error": str(e)}, 401
+
+    return {
+        "user": user_payload(response.user),
+        "session": session_payload(response.session)
+    }, 200
+
+@auth.route('/refresh', methods=["POST"])
+def refresh():
+    data = request.get_json(silent=True) or {}
+    refresh_token = data.get('refresh_token')
+    if not refresh_token:
+        return {"error": "Missing refresh_token"}, 400
+
+    try:
+        response = new_auth_client().auth.refresh_session(refresh_token)
+    except Exception as e:
+        return {"error": str(e)}, 401
+
+    return {
+        "user": user_payload(response.user),
+        "session": session_payload(response.session)
+    }, 200
 
 @auth.route('/logout', methods=["POST"])
+@auth_required
 def logout():
-    pass
+    try:
+        # local scope ends only this device's session
+        supabase.auth.admin.sign_out(g.access_token, "local")
+    except Exception as e:
+        return {"error": str(e)}, 400
+    return "", 204
