@@ -2,7 +2,7 @@ import { StyleSheet, Text, View, Pressable, FlatList } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 
-export default function NotificationScreen(){
+export default function NotificationScreen({navigation}){
 
     //will initially be null, these are for testing purposes ONLY
     const [notifications, setNotifications] = useState([
@@ -62,6 +62,7 @@ export default function NotificationScreen(){
                     style={styles.backButton}
                     onPress={() => {
                                 //navigate back to homescreen here
+                                navigation.navigate('Home');
                             }}
                     >
                         <Text style={styles.backButtonText}>Back to Calendar</Text>
