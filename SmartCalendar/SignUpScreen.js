@@ -13,6 +13,7 @@ import {
 
 export default function SignUpScreen({ onBackToLogin }) {
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -20,6 +21,7 @@ export default function SignUpScreen({ onBackToLogin }) {
   const handleSignUp = () => {
     if (
       !fullName.trim() ||
+      !username.trim() ||
       !email.trim() ||
       !password ||
       !confirmPassword
@@ -91,6 +93,19 @@ export default function SignUpScreen({ onBackToLogin }) {
           autoComplete="name"
           autoCapitalize="words"
           returnKeyType="next"
+        />
+
+        {/* Username */}
+        <TextInput
+        style={styles.input}
+        placeholder="Username"
+        placeholderTextColor="#777"
+        value={username}
+        onChangeText={setUsername}
+        autoComplete="username"
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="next"
         />
 
         {/* Email */}
