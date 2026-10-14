@@ -1,9 +1,10 @@
 import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
+import GroupCalendarScreen from './GroupCalendarScreen';
 
 
-export default function CalendarsScreen( {navigation} ){
+export default function GroupsScreen( {navigation} ){
 
     const [groups, setGroups] = useState([
         {
@@ -81,7 +82,7 @@ export default function CalendarsScreen( {navigation} ){
                         <Pressable
                             style={styles.button}
                             onPress={() => {
-                                //navigate to create group screen
+                                
                                 navigation.navigate('CreateGroup');
                             }}
                         >
@@ -99,7 +100,10 @@ export default function CalendarsScreen( {navigation} ){
                                 <TouchableOpacity 
                                     style={styles.groupCard}
                                     onPress={() => {
-                                        //go to the group calendar
+                                        navigation.navigate('GroupCalendar', {
+                                            groupId: item.id,
+                                            groupName: item.name,
+                                        });
                                     }}
                                     activeOpacity={0.7}
                                 >
