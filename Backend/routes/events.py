@@ -1,7 +1,6 @@
 from datetime import datetime
 from uuid import UUID
 import re
-
 from flask import Blueprint, request, g
 from helpers import supabase, auth_required, get_personal_calendar_id
 
