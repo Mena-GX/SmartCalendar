@@ -12,7 +12,7 @@ import {
 
 import { useAuth } from './AuthContext';
 
-export default function LoginScreen({ onSignUp }) {
+export default function LoginScreen({ onSignUp, onSkip }) {
   const { signIn } = useAuth();
 
   const [email, setEmail] = useState('');
@@ -92,6 +92,15 @@ export default function LoginScreen({ onSignUp }) {
 
         <Pressable style={styles.googleButton}>
             <Text style={styles.googleText}>G</Text>
+        </Pressable>
+
+        {/* Skip for now */}
+        <Pressable
+          onPress={onSkip}
+          style={styles.skipButton}
+          accessibilityRole="button"
+        >
+          <Text style={styles.skipText}>Skip for Now</Text>
         </Pressable>
 
         {/* Sign Up navigation */}
@@ -193,4 +202,16 @@ const styles = StyleSheet.create({
   disabled: {
     opacity: 0.5,
   },
+
+  skipButton: {
+  alignItems: 'center',
+  marginTop: 20,
+  paddingVertical: 10,
+},
+
+skipText: {
+  fontSize: 15,
+  color: '#777',
+  textDecorationLine: 'underline',
+},
 });
