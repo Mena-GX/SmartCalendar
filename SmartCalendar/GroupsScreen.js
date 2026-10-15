@@ -1,10 +1,10 @@
 import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import GroupCalendarScreen from './GroupCalendarScreen';
 
 
-export default function GroupsScreen( {navigation} ){
+export default function GroupsScreen( {navigation, route} ){
 
     const [groups, setGroups] = useState([
         {
@@ -56,6 +56,27 @@ export default function GroupsScreen( {navigation} ){
         },
     ]);
 
+    useEffect(() => {
+        const newGroup = route.params?.newGroup;
+
+        if(!newGroup) return;
+
+        setGroups((currentGroups) => {
+
+            if(
+                currentGroups.some(
+                    (group) => String(group.id) === String(newGroup.id)
+                )
+            ) {
+                return currentGroups;
+            }
+
+            return [...currentGroups, newGroup]
+        });
+
+        navigation.setParams({newGroup: undefined});
+    }, [route.params?.newGroup, navigation]);
+
     return(
             <View style={styles.container}>
 
@@ -95,7 +116,7 @@ export default function GroupsScreen( {navigation} ){
                     <View>
                         <FlatList
                             data={groups}
-                            keyExtractor={(item) => item.id}
+                            keyExtractor={(item) => String(item.id)}
                             renderItem={({item}) => (
                                 <TouchableOpacity 
                                     style={styles.groupCard}
@@ -108,10 +129,16 @@ export default function GroupsScreen( {navigation} ){
                                     activeOpacity={0.7}
                                 >
 
-                                    <Image
+                                    {item.image ? (
+                                        <Image
                                         source={{ uri: item.image }}
                                         style={styles.groupImage}
                                     />
+                                    ) : (
+                                        <View style={styles.groupImagePlaceholder}>
+                                            <Ionicons name="people-outline" size={32} color="#3c74cf"/>
+                                        </View>
+                                    )}
 
                                     {/* Group information */}
                                     <View style={styles.groupInfo}>
@@ -243,4 +270,13 @@ const styles = StyleSheet.create({
     marginRight: 5,
     backgroundColor: '#EAEAEA',
   },
+
+  groupImagePlaceholder: {
+    width: 82,
+    height: 82,
+    borderRadius: 12,
+    backgroundColor: '#f0f5ff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  }
 });

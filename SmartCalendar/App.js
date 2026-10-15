@@ -13,6 +13,7 @@ import { EventProvider } from './EventContext';
 import { AuthProvider, useAuth } from './AuthContext';
 import SignUpScreen from './SignUpScreen';
 import GroupCalendarScreen from './GroupCalendarScreen';
+import GroupsScreen from './GroupsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -81,6 +82,11 @@ function RootScreens() {
           <Stack.Screen
             name="GroupCalendar"
             component={GroupCalendarScreen}
+          />
+
+          <Stack.Screen
+            name="GroupsScreen"
+            component={GroupsScreen}
           />
 
         </Stack.Navigator>
