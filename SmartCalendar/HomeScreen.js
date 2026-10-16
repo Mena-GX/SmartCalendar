@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Pressable, ScrollView, Alert } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView, Alert, TouchableOpacity, Modal } from 'react-native';
 import React, { useMemo, useState } from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -6,7 +6,7 @@ import AntDesign from '@expo/vector-icons/AntDesign';
 import { useEvents } from './EventContext';
 import EventDetailsScreen from './EventDetailsScreen';
 
-export default function HomeScreen({ navigation }) {
+export default function HomeScreen({ navigation, route }) {
     const { events, deleteEvent } = useEvents();
     //month = calendar view
     //day = day view with timeline
@@ -21,6 +21,26 @@ export default function HomeScreen({ navigation }) {
     );
 
     const [currentMonth, setCurrentMonth] = useState(new Date());
+
+    const [sidebarVisible, setSidebarVisible] = useState(false);
+
+    //personal is selected by default
+    const [selectedCalendarIds, setSelectedCalendarIds] = useState(['personal']);
+
+    //temp list to get the UI working
+    const [calendars, setCalendars] = useState([
+        {
+            id: 'personal',
+            name: 'Personal',
+            color: '#808080',
+        },
+    ]);
+
+    const toggleCalendar = (calendarId) => {
+        setSelectedCalendarIds((previous) =>
+            previous.includes(calendarId) ? previous.filter((id) => id !== calendarId) : [...previous, calendarId]
+    );
+    };
 
     // Mark dates that contain events
     const markedDates = useMemo(() => {
@@ -99,9 +119,7 @@ export default function HomeScreen({ navigation }) {
 
                     <Pressable
                         style={styles.menuButton}
-                        onPress={() => {
-                            //open sideBar here
-                        }}
+                        onPress={() => setSidebarVisible(true)}
                     >
                         <AntDesign name="menu" size={24} color="black" style={styles.menuIcon}/>
                     </Pressable>
@@ -238,6 +256,68 @@ export default function HomeScreen({ navigation }) {
 
                 </View>
             )}
+
+            <Modal
+                visible={sidebarVisible}
+                transparent
+                animationType='fade'
+                onRequestClose={() => setSidebarVisible(false)}
+            >
+                <View style={styles.sidebarOverlay}>
+                    <Pressable
+                        style={styles.sidebarBackdrop}
+                        onPress={() => setSidebarVisible(false)}
+                    />
+
+                    <View style={styles.sidebar}>
+                        <View style={styles.sidebarHeader}>
+                            <Text style={styles.sidebarTitle}>
+                                Calendars
+                            </Text>
+
+                            <Pressable
+                                onPress={() => setSidebarVisible(false)}
+                            >
+                                <AntDesign name='close' size={22} color='#222' />
+                            </Pressable>
+                        </View>
+
+                        <ScrollView>
+                            {calendars.map((calendar) => {
+                                const isSelected = selectedCalendarIds.includes(calendar.id);
+
+                                return(
+                                    <Pressable
+                                        key={calendar.id}
+                                        style={styles.calendarRow}
+                                        onPress={() => toggleCalendar(calendar.id)}
+                                    >
+                                        <View
+                                            style={[
+                                                styles.calendarColor,
+                                                { backgroundColor: calendar.color },
+                                            ]}
+                                        />
+
+                                        <Text
+                                            style={styles.calendarName}
+                                            numberOfLines={1}
+                                        >
+                                            {calendar.name}
+                                        </Text>
+
+                                        <AntDesign
+                                            name={isSelected ? 'check-square' : 'border'}
+                                            size={20}
+                                            color={isSelected ? '#4f46e5' : '#9ca3af'}
+                                        />
+                                    </Pressable>
+                                );
+                            })}
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
             
             <EventDetailsScreen
                 visible={selectedEventId !== null}
@@ -429,5 +509,66 @@ const styles = StyleSheet.create({
     color: '#888888',
   },
 
+  sidebarOverlay: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'flex-end'
+  },
 
+  sidebarBackdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.25)',
+  },
+
+  sidebar: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: 230,
+    maxWidth: '80%',
+    height: '100%',
+    backgroundColor: '#ffffff',
+    padding: 20,
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: {width: -2, height: 0},
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+  },
+
+  sidebarHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 18,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+  },
+
+  sidebarTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#222222',
+  },
+
+  calendarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 13,
+    gap: 10,
+  },
+
+  calendarColor: {
+    width: 10,
+    height: 10,
+    borderRadius: 3,
+  },
+
+  calendarName: {
+    flex: 1,
+    fontSize: 15,
+    color: '#222222',
+  },
 });
