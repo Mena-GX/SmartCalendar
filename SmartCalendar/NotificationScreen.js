@@ -61,7 +61,6 @@ export default function NotificationScreen({navigation}){
                     <Pressable 
                     style={styles.backButton}
                     onPress={() => {
-                                //navigate back to homescreen here
                                 navigation.navigate('Home');
                             }}
                     >

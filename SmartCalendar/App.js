@@ -12,6 +12,8 @@ import CreateGroupScreen from './CreateGroupScreen';
 import { EventProvider } from './EventContext';
 import { AuthProvider, useAuth } from './AuthContext';
 import SignUpScreen from './SignUpScreen';
+import GroupCalendarScreen from './GroupCalendarScreen';
+import GroupsScreen from './GroupsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -28,12 +30,13 @@ function RootScreens() {
 
   const [loading, setLoading] = useState(true);
   const [showSignUp, setShowSignUp] = useState(false);
+  const [guestMode, setGuestMode] = useState(false);
 
   if (loading || restoring) {
     return <LoadingScreen onFinish={() => setLoading(false)} />;
   }
 
-  if (!user) {
+  if (!user && !guestMode) {
     if (showSignUp) {
       return (
         <SignUpScreen
@@ -45,6 +48,7 @@ function RootScreens() {
     return (
       <LoginScreen
         onSignUp={() => setShowSignUp(true)}
+        onSkip={() => setGuestMode(true)}
       />
     );
   }
@@ -73,6 +77,16 @@ function RootScreens() {
           <Stack.Screen
             name="CreateGroup"
             component={CreateGroupScreen}
+          />
+
+          <Stack.Screen
+            name="GroupCalendar"
+            component={GroupCalendarScreen}
+          />
+
+          <Stack.Screen
+            name="GroupsScreen"
+            component={GroupsScreen}
           />
 
         </Stack.Navigator>

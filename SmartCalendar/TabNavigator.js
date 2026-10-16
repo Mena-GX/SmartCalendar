@@ -6,7 +6,8 @@ import { View, Text, TouchableOpacity } from 'react-native'
 import HomeScreen from './HomeScreen';
 import NotificationScreen from './NotificationScreen';
 import ProfileScreen from './ProfileScreen';
-import CalendarsScreen from './CalendarsScreen';
+import CalendarsScreen from './GroupsScreen';
+import GroupsScreen from './GroupsScreen';
 
 const Tab = createBottomTabNavigator();
 
@@ -24,7 +25,7 @@ export default function TabNavigator({ navigation }){
 
                     if(route.name === 'Home') {
                         iconName = focused ? 'home' : 'home-outline';
-                    } else if (route.name === 'Calendars') {
+                    } else if (route.name === 'Groups') {
                         iconName = focused ? 'calendar' : 'calendar-outline';
                     } else if (route.name === 'Create') {
                         iconName = focused ? 'add-circle' : 'add-circle-outline';
@@ -41,7 +42,7 @@ export default function TabNavigator({ navigation }){
             })}
             >
                 <Tab.Screen name="Home" component={HomeScreen}/>
-                <Tab.Screen name="Calendars" component={CalendarsScreen}/>           
+                <Tab.Screen name="Groups" component={GroupsScreen}/>           
                 <Tab.Screen 
                 name="Create" 
                 component={HomeScreen}
