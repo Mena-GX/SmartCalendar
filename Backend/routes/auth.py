@@ -85,7 +85,11 @@ def edit_account():
 
 @auth.delete('/account')
 def delete_account():
-    pass
+    try:
+        supabase.auth.admin.delete_user(g.current_user.id)
+    except Exception as e:
+        return {"error": str(e)}, 400
+    return "", 204
 
 @auth.route('/login', methods=["POST"])
 def login():
