@@ -3,12 +3,14 @@ from flask import Flask
 from routes.auth import auth
 from routes.events import events
 from routes.calendars import calendars
+from routes.groups import groups
 
 app = Flask(__name__)
 
 app.register_blueprint(auth, url_prefix='/auth')
 app.register_blueprint(events, url_prefix='/events')
 app.register_blueprint(calendars, url_prefix='/calendars')
+app.register_blueprint(groups, url_prefix='/groups')
 
 @app.route('/')
 def index():
