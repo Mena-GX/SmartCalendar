@@ -141,11 +141,28 @@ def edit_account():
     }, 200
 
 @auth.delete('/account')
+@auth_required
 def delete_account():
+    user_id = g.current_user.id
     try:
-        supabase.auth.admin.delete_user(g.current_user.id)
+        # 1. Revoke all active sessions globally so access/refresh tokens are immediately invalidated
+        if hasattr(g, "access_token") and g.access_token:
+            try:
+                supabase.auth.admin.sign_out(g.access_token, "global")
+            except Exception:
+                pass
+
+        # 2. Delete public profile data (cascades to calendars, events, etc.)
+        try:
+            supabase.table("profiles").delete().eq("id", user_id).execute()
+        except Exception:
+            pass
+
+        # 3. Permanently delete the auth user from Supabase
+        supabase.auth.admin.delete_user(user_id)
     except Exception as e:
         return {"error": str(e)}, 400
+
     return "", 204
 
 @auth.route('/login', methods=["POST"])
