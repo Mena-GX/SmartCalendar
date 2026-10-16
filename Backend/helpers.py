@@ -1,4 +1,5 @@
 from supabase import Client, ClientOptions, create_client
+from uuid import UUID
 from dotenv import load_dotenv
 from flask import request, g
 from functools import wraps
@@ -55,3 +56,10 @@ def auth_required(f):
             return {"error": "Invalid or expired token", "details": str(e)}, 401
         return f(*args, **kwargs)
     return decorated_function
+
+def is_uuid(value):
+    try:
+        UUID(str(value))
+        return True
+    except ValueError:
+        return False

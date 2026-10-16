@@ -1,8 +1,7 @@
 from datetime import datetime
-from uuid import UUID
 import re
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, get_personal_calendar_id
+from helpers import supabase, auth_required, get_personal_calendar_id, is_uuid
 
 events = Blueprint('events', __name__)
 
@@ -13,13 +12,6 @@ HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 def owned_events_query(user_id):
     return supabase.table("events").select(EVENT_SELECT).eq("calendars.user_id", user_id)
-
-def is_uuid(value):
-    try:
-        UUID(str(value))
-        return True
-    except ValueError:
-        return False
 
 def fetch_owned_event(event_id, user_id):
     if not is_uuid(event_id):
