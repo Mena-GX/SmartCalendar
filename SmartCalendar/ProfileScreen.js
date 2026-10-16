@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Pressable, Image } from 'react-native';
+import { StyleSheet, Text, View, Pressable, Image, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Entypo from '@expo/vector-icons/Entypo';
 
@@ -6,6 +6,32 @@ import { useAuth } from './AuthContext';
 
 export default function ProfileScreen(){
     const { user, signOut } = useAuth();
+
+    const handleDeleteAccount = () => {
+        Alert.alert(
+            'Delete Account',
+            'Are you sure you want to delete your account? This action cannot be undone.',
+            [
+                {
+                    text: 'Cancel',
+                    style: 'cancel',
+                    onPress: () => {
+                        //nothing, the user stays on this screen
+                    },
+                },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: () => {
+                        signOut();
+                    },
+                },
+            ],
+            {
+                cancelable: true,
+            }
+        );
+    };
 
     return(
         <View style={styles.container}>
@@ -46,7 +72,10 @@ export default function ProfileScreen(){
 
             <View style={styles.line}/>
 
-            <Pressable style={styles.deleteButton}>
+            <Pressable
+            style={styles.deleteButton}
+            onPress={handleDeleteAccount}
+            >
                 <Ionicons name={'trash-outline'} size={35} color={'red'}/>
                 <Text style={styles.deleteButtonText}>Delete Account</Text>
             </Pressable>
