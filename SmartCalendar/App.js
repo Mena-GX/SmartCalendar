@@ -14,6 +14,7 @@ import { AuthProvider, useAuth } from './AuthContext';
 import SignUpScreen from './SignUpScreen';
 import GroupCalendarScreen from './GroupCalendarScreen';
 import GroupsScreen from './GroupsScreen';
+import { CalendarProvider } from './CalendarContext';
 
 const Stack = createNativeStackNavigator();
 
@@ -55,42 +56,44 @@ function RootScreens() {
 
   return (
     <EventProvider>
-      <NavigationContainer>
+      <CalendarProvider>
+        <NavigationContainer>
 
-        <Stack.Navigator screenOptions={{headerShown: false}}>
+          <Stack.Navigator screenOptions={{headerShown: false}}>
 
-          <Stack.Screen
-            name="MainTabs"
-            component={TabNavigator}
-          />
+            <Stack.Screen
+              name="MainTabs"
+              component={TabNavigator}
+            />
 
-          <Stack.Screen
-            name="CreateCalendar"
-            component={CreateCalendarScreen}
-          />
+            <Stack.Screen
+              name="CreateCalendar"
+              component={CreateCalendarScreen}
+            />
 
-          <Stack.Screen
-            name="CreateEvent"
-            component={CreateEventScreen}
-          />
+            <Stack.Screen
+              name="CreateEvent"
+              component={CreateEventScreen}
+            />
 
-          <Stack.Screen
-            name="CreateGroup"
-            component={CreateGroupScreen}
-          />
+            <Stack.Screen
+              name="CreateGroup"
+              component={CreateGroupScreen}
+            />
 
-          <Stack.Screen
-            name="GroupCalendar"
-            component={GroupCalendarScreen}
-          />
+            <Stack.Screen
+              name="GroupCalendar"
+              component={GroupCalendarScreen}
+            />
 
-          <Stack.Screen
-            name="GroupsScreen"
-            component={GroupsScreen}
-          />
+            <Stack.Screen
+              name="GroupsScreen"
+              component={GroupsScreen}
+            />
 
-        </Stack.Navigator>
-      </NavigationContainer>
+          </Stack.Navigator>
+        </NavigationContainer>
+      </CalendarProvider>
     </EventProvider>
   );
 }

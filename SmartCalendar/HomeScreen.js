@@ -5,6 +5,7 @@ import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar
 import AntDesign from '@expo/vector-icons/AntDesign';
 import { useEvents } from './EventContext';
 import EventDetailsScreen from './EventDetailsScreen';
+import { useCalendar } from './CalendarContext';
 
 export default function HomeScreen({ navigation, route }) {
     const { events, deleteEvent } = useEvents();
@@ -24,23 +25,7 @@ export default function HomeScreen({ navigation, route }) {
 
     const [sidebarVisible, setSidebarVisible] = useState(false);
 
-    //personal is selected by default
-    const [selectedCalendarIds, setSelectedCalendarIds] = useState(['personal']);
-
-    //temp list to get the UI working
-    const [calendars, setCalendars] = useState([
-        {
-            id: 'personal',
-            name: 'Personal',
-            color: '#808080',
-        },
-    ]);
-
-    const toggleCalendar = (calendarId) => {
-        setSelectedCalendarIds((previous) =>
-            previous.includes(calendarId) ? previous.filter((id) => id !== calendarId) : [...previous, calendarId]
-    );
-    };
+    const { calendars, selectedCalendarIds, toggleCalendar } = useCalendar();
 
     // Mark dates that contain events
     const markedDates = useMemo(() => {
