@@ -80,8 +80,65 @@ def create_account():
     }, 201
 
 @auth.put('/account')
+@auth_required
 def edit_account():
-    pass
+    data = request.get_json(silent=True) or request.form
+    if not data:
+        return {"error": "Missing request body"}, 400
+
+    user_id = g.current_user.id
+
+    # 1. Collect editable profile fields
+    profile_updates = {}
+    if "name" in data and data["name"] is not None:
+        name = data["name"].strip()
+        if not name:
+            return {"error": "Name cannot be empty"}, 400
+        profile_updates["name"] = name
+
+    if "username" in data and data["username"] is not None:
+        username = data["username"].strip()
+        if not username:
+            return {"error": "Username cannot be empty"}, 400
+        profile_updates["username"] = username
+
+    # 2. Handle password update if provided
+    new_password = data.get("password")
+    if new_password:
+        if len(new_password) < 8:
+            return {"error": "Password must be at least 8 characters"}, 400
+        try:
+            supabase.auth.admin.update_user_by_id(user_id, {"password": new_password})
+        except Exception as e:
+            return {"error": f"Failed to update password: {str(e)}"}, 400
+
+    # 3. Apply profile updates to public.profiles & sync user metadata
+    if profile_updates:
+        try:
+            # Sync metadata to auth.users so JWT claims stay updated
+            supabase.auth.admin.update_user_by_id(user_id, {"user_metadata": profile_updates})
+
+            result = (
+                supabase.table("profiles")
+                .update(profile_updates)
+                .eq("id", user_id)
+                .execute()
+            )
+            updated_profile = result.data[0] if result.data else profile_updates
+        except Exception as e:
+            error_str = str(e).lower()
+            if "duplicate key" in error_str or "unique" in error_str:
+                return {"error": "Username is already taken"}, 409
+            return {"error": str(e)}, 400
+    else:
+        # If no profile fields changed (e.g., only password was updated), fetch current profile
+        res = supabase.table("profiles").select("*").eq("id", user_id).limit(1).execute()
+        updated_profile = res.data[0] if res.data else {}
+
+    return {
+        "message": "Account updated successfully",
+        "profile": updated_profile
+    }, 200
 
 @auth.delete('/account')
 def delete_account():
