@@ -4,6 +4,7 @@ from routes.auth import auth
 from routes.events import events
 from routes.calendars import calendars
 from routes.groups import groups
+from routes.friendships import friendships
 
 app = Flask(__name__)
 
@@ -11,6 +12,7 @@ app.register_blueprint(auth, url_prefix='/auth')
 app.register_blueprint(events, url_prefix='/events')
 app.register_blueprint(calendars, url_prefix='/calendars')
 app.register_blueprint(groups, url_prefix='/groups')
+app.register_blueprint(friendships, url_prefix='/friendships')
 
 @app.route('/')
 def index():
