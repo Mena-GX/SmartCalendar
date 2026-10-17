@@ -88,6 +88,7 @@ export default function TabNavigator({ navigation }){
                             //backgroundColor: 'white',
                             borderRadius: 15,
                             padding: 10,
+                            zIndex: 2,
                         }}
                     >
                         <TouchableOpacity
