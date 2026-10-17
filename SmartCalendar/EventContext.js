@@ -3,31 +3,141 @@ import React, {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+import { useAuth } from './AuthContext';
 import { apiFetch, fromApiEvent, toApiEvent } from './api';
 
 const EventContext = createContext(null);
 
+// Storage key for events created in guest mode.
+const GUEST_EVENTS_KEY = '@SmartCalendar/guest-events';
+
+// Read locally saved guest events.
+const readGuestEvents = (storedEvents) => {
+  if (!storedEvents) return [];
+
+  const parsedEvents = JSON.parse(storedEvents);
+
+  if (!Array.isArray(parsedEvents)) {
+    throw new Error('Stored guest events are invalid.');
+  }
+
+  return parsedEvents;
+};
+
 export function EventProvider({ children }) {
+  const { user } = useAuth();
   const [events, setEvents] = useState([]);
 
-  // Load the signed-in user's events
-  useEffect(() => {
-    apiFetch('/events/')
-      .then((data) => setEvents(data.events.map(fromApiEvent)))
-      .catch((error) =>
-        console.error('Failed to load events:', error.message)
-      );
-  }, []);
+  // Keep guest storage operations in order.
+  const guestQueue = useRef(Promise.resolve());
 
-  // Add a new event
+  // Load events when the user changes.
+  useEffect(() => {
+    let active = true;
+
+    setEvents([]);
+
+    if (!user) {
+      // Guest mode: load events from local storage.
+      const load = guestQueue.current.then(async () => {
+        const savedEvents = await AsyncStorage.getItem(
+          GUEST_EVENTS_KEY
+        );
+
+        if (active) {
+          setEvents(readGuestEvents(savedEvents));
+        }
+      });
+
+      guestQueue.current = load.catch((error) => {
+        if (active) {
+          console.error(
+            'Failed to load guest events:',
+            error
+          );
+        }
+      });
+    } else {
+      // Logged-in mode: use the existing backend.
+      apiFetch('/events/')
+        .then((data) => {
+          if (active) {
+            setEvents(data.events.map(fromApiEvent));
+          }
+        })
+        .catch((error) => {
+          if (active) {
+            console.error(
+              'Failed to load events:',
+              error.message
+            );
+          }
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  // Save changes to guest events locally.
+  const updateGuestStorage = (change) => {
+    const operation = guestQueue.current.then(async () => {
+      const storedEvents = await AsyncStorage.getItem(
+        GUEST_EVENTS_KEY
+      );
+
+      const previousEvents = readGuestEvents(storedEvents);
+
+      const { nextEvents, result } = change(previousEvents);
+
+      await AsyncStorage.setItem(
+        GUEST_EVENTS_KEY,
+        JSON.stringify(nextEvents)
+      );
+
+      setEvents(nextEvents);
+
+      return result;
+    });
+
+    // Keep the queue usable if a save fails.
+    guestQueue.current = operation.catch(() => {});
+
+    return operation;
+  };
+
+  // Add a new event.
   const addEvent = async (event) => {
+    if (!user) {
+      // Guest: create and save the event locally.
+      return updateGuestStorage((previousEvents) => {
+        const newEvent = {
+          ...event,
+          id: `guest-${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 8)}`,
+        };
+
+        return {
+          nextEvents: [...previousEvents, newEvent],
+          result: newEvent,
+        };
+      });
+    }
+
+    // Logged-in user: use the existing backend.
     const data = await apiFetch('/events/', {
       method: 'POST',
       body: toApiEvent(event),
     });
+
     const newEvent = fromApiEvent(data.event);
 
     setEvents((previousEvents) => [
@@ -38,12 +148,44 @@ export function EventProvider({ children }) {
     return newEvent;
   };
 
-  // Update an existing event
+  // Update an existing event.
   const updateEvent = async (eventId, updatedDetails) => {
+    if (!user) {
+      // Guest: update the locally saved event.
+      return updateGuestStorage((previousEvents) => {
+        let updatedEvent = null;
+
+        const nextEvents = previousEvents.map((event) => {
+          if (String(event.id) !== String(eventId)) {
+            return event;
+          }
+
+          updatedEvent = {
+            ...event,
+            ...updatedDetails,
+            id: event.id,
+          };
+
+          return updatedEvent;
+        });
+
+        if (!updatedEvent) {
+          throw new Error('Guest event not found.');
+        }
+
+        return {
+          nextEvents,
+          result: updatedEvent,
+        };
+      });
+    }
+
+    // Logged-in user: use the existing backend.
     const data = await apiFetch(`/events/${eventId}`, {
       method: 'PUT',
       body: toApiEvent(updatedDetails),
     });
+
     const updatedEvent = fromApiEvent(data.event);
 
     setEvents((previousEvents) =>
@@ -57,9 +199,22 @@ export function EventProvider({ children }) {
     return updatedEvent;
   };
 
-  // Delete an existing event
+  // Delete an existing event.
   const deleteEvent = async (eventId) => {
-    await apiFetch(`/events/${eventId}`, { method: 'DELETE' });
+    if (!user) {
+      // Guest: remove the event from local storage.
+      return updateGuestStorage((previousEvents) => ({
+        nextEvents: previousEvents.filter(
+          (event) => String(event.id) !== String(eventId)
+        ),
+        result: undefined,
+      }));
+    }
+
+    // Logged-in user: use the existing backend.
+    await apiFetch(`/events/${eventId}`, {
+      method: 'DELETE',
+    });
 
     setEvents((previousEvents) =>
       previousEvents.filter(
@@ -68,7 +223,7 @@ export function EventProvider({ children }) {
     );
   };
 
-  // Retrieve events for a selected date
+  // Retrieve events for a selected date.
   const getEventsByDate = (date) => {
     return events.filter((event) => event.date === date);
   };

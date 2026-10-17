@@ -18,17 +18,6 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useEvents } from './EventContext';
 
-// Event colors
-// Keep "hex" instead of "value" to avoid Reanimated warnings.
-const EVENT_COLORS = [
-  { name: 'Gray', hex: '#808080' },
-  { name: 'Red', hex: '#EF4444' },
-  { name: 'Orange', hex: '#F97316' },
-  { name: 'Yellow', hex: '#EAB308' },
-  { name: 'Green', hex: '#22C55E' },
-  { name: 'Blue', hex: '#3B82F6' },
-  { name: 'Purple', hex: '#A855F7' },
-];
 
 // Get today's date in local time
 const getToday = () => {
@@ -56,10 +45,15 @@ const getMinutes = (date) =>
   date.getHours() * 60 + date.getMinutes();
 
 // Format time as HH:MM for storage
-const formatTime24 = (date) =>
-  String(date.getHours()).padStart(2, '0') +
-  ':' +
-  String(date.getMinutes()).padStart(2, '0');
+const formatTime24 = (date) => {
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+
+  const formattedHours = hours < 10 ? '0' + hours : String(hours);
+  const formattedMinutes = minutes < 10 ? '0' + minutes : String(minutes);
+
+  return formattedHours + ':' + formattedMinutes;
+};
 
 // Convert stored HH:MM to a Date object
 const parseStoredTime = (time, fallbackHour) => {
@@ -95,7 +89,6 @@ export default function CreateEventScreen({ navigation, route }) {
     endTime: existingEvent?.endTime || '10:00',
     description: existingEvent?.description || '',
     calendarId: existingEvent?.calendarId || 'personal',
-    color: existingEvent?.color || '#808080',
   }));
 
   // Form state
@@ -112,10 +105,6 @@ export default function CreateEventScreen({ navigation, route }) {
 
   const [description, setDescription] = useState(
     initialValues.description
-  );
-
-  const [selectedColor, setSelectedColor] = useState(
-    initialValues.color
   );
 
   const [selectedCalendar, setSelectedCalendar] = useState(
@@ -157,8 +146,7 @@ export default function CreateEventScreen({ navigation, route }) {
     date !== initialValues.date ||
     formatTime24(startTime) !== initialValues.startTime ||
     formatTime24(endTime) !== initialValues.endTime ||
-    selectedCalendar !== initialValues.calendarId ||
-    selectedColor !== initialValues.color;
+    selectedCalendar !== initialValues.calendarId;
 
   // Back button with unsaved changes warning
   const handleBack = () => {
@@ -184,30 +172,38 @@ export default function CreateEventScreen({ navigation, route }) {
     );
   };
 
-  // Start time picker
+  // Update start time when a new time is selected.
   const handleStartTimeChange = (event, selectedTime) => {
+    if (selectedTime instanceof Date) {
+      setStartTime(selectedTime);
+    }
+
+    // Android closes the picker after selecting a time.
     if (Platform.OS === 'android') {
       setShowStartPicker(false);
     }
-
-    if (event.type === 'dismissed') return;
-
-    if (selectedTime) {
-      setStartTime(selectedTime);
-    }
   };
 
-  // End time picker
+  // Close the start picker if dismissed.
+  const handleStartTimeDismiss = () => {
+    setShowStartPicker(false);
+  };
+
+  // Update end time when a new time is selected.
   const handleEndTimeChange = (event, selectedTime) => {
+    if (selectedTime instanceof Date) {
+      setEndTime(selectedTime);
+    }
+
+    // Android closes the picker after selecting a time.
     if (Platform.OS === 'android') {
       setShowEndPicker(false);
     }
+  };
 
-    if (event.type === 'dismissed') return;
-
-    if (selectedTime) {
-      setEndTime(selectedTime);
-    }
+  // Close the end picker if dismissed.
+  const handleEndTimeDismiss = () => {
+    setShowEndPicker(false);
   };
 
   // Save new or edited event
@@ -238,7 +234,7 @@ export default function CreateEventScreen({ navigation, route }) {
       description: description.trim(),
       calendarId: selectedCalendar,
       groupId: existingEvent?.groupId || null,
-      color: selectedColor,
+      color: existingEvent?.color || '#808080',
     };
 
     try {
@@ -439,7 +435,8 @@ export default function CreateEventScreen({ navigation, route }) {
               }
               is24Hour={false}
               minuteInterval={1}
-              onChange={handleStartTimeChange}
+              onValueChange={handleStartTimeChange}
+              onDismiss={handleStartTimeDismiss}
               style={styles.timePicker}
             />
 
@@ -490,7 +487,8 @@ export default function CreateEventScreen({ navigation, route }) {
               }
               is24Hour={false}
               minuteInterval={1}
-              onChange={handleEndTimeChange}
+              onValueChange={handleEndTimeChange}
+              onDismiss={handleEndTimeDismiss}
               style={styles.timePicker}
             />
 
@@ -618,45 +616,6 @@ export default function CreateEventScreen({ navigation, route }) {
           </View>
         )}
 
-        {/* Event Color */}
-        <Text style={styles.label}>
-          Event Color
-        </Text>
-
-        <View style={styles.eventColorRow}>
-          {EVENT_COLORS.map((colorOption) => (
-            <Pressable
-              key={colorOption.hex}
-              onPress={() =>
-                setSelectedColor(colorOption.hex)
-              }
-              style={[
-                styles.eventColorOption,
-                {
-                  backgroundColor: colorOption.hex,
-                },
-                selectedColor === colorOption.hex &&
-                  styles.eventColorSelected,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={
-                `${colorOption.name} event color`
-              }
-              accessibilityState={{
-                selected:
-                  selectedColor === colorOption.hex,
-              }}
-            >
-              {selectedColor === colorOption.hex && (
-                <Ionicons
-                  name="checkmark"
-                  size={22}
-                  color="#FFFFFF"
-                />
-              )}
-            </Pressable>
-          ))}
-        </View>
 
         {/* Description */}
         <Text style={styles.label}>
@@ -907,26 +866,6 @@ const styles = StyleSheet.create({
     color: '#AAAAAA',
   },
 
-  eventColorRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginTop: 6,
-    marginBottom: 10,
-  },
-
-  eventColorOption: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  eventColorSelected: {
-    borderWidth: 3,
-    borderColor: '#333333',
-  },
 
   description: {
     height: 110,

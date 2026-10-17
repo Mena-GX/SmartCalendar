@@ -181,49 +181,6 @@ export default function HomeScreen({ navigation, route }) {
                             </Text>
                         </View>
                     </View>
-                    
-                
-                    
-                    {/* Events for selected day */}
-                    <View style={styles.eventsSection}>
-                        <Text style={styles.eventsHeading}>
-                            Events
-                        </Text>
-
-                        {selectedDateEvents.length === 0 ? (
-                            <Text style={styles.emptyEventsText}>
-                                No events scheduled for this day.
-                            </Text>
-                        ) : (
-                            <ScrollView
-                                style={styles.eventsList}
-                                nestedScrollEnabled
-                            >
-                                {selectedDateEvents.map((event) => (
-                                    <View
-                                        key={event.id}
-                                        style={styles.eventCard}
-                                    >
-                                        <Text style={styles.eventTitle}>
-                                            {event.title}
-                                        </Text>
-
-                                        <Text style={styles.eventTime}>
-                                            {displayTime(event.startTime)}
-                                            {' – '}
-                                            {displayTime(event.endTime)}
-                                        </Text>
-
-                                        {event.description ? (
-                                            <Text style={styles.eventDescription}>
-                                                {event.description}
-                                            </Text>
-                                        ) : null}
-                                    </View>
-                                ))}
-                            </ScrollView>
-                        )}
-                    </View>
 
                     <CalendarContainer 
                         style={styles.dayContainer}
