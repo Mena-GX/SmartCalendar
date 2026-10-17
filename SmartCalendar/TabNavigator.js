@@ -21,14 +21,18 @@ export default function TabNavigator({ navigation }){
                 headerShown: false,
 
                 tabBarIcon: ({ focused, color, size}) => {
-                    let iconName;
+                    let iconName = 'home-outline';
+                    let iconColor = color;
+                    let iconSize = size;
 
                     if(route.name === 'Home') {
                         iconName = focused ? 'home' : 'home-outline';
                     } else if (route.name === 'Groups') {
                         iconName = focused ? 'calendar' : 'calendar-outline';
                     } else if (route.name === 'Create') {
-                        iconName = focused ? 'add-circle' : 'add-circle-outline';
+                        iconName = createMenuOpen ? 'close-circle' : 'add-circle-outline';
+                        iconColor = createMenuOpen ? '#077aff' : color;
+                        iconSize = createMenuOpen ? size + 5 : size;
                     } else if (route.name === 'Notifications') {
                         iconName = focused ? 'notifications' : 'notifications-outline';
                     } else if (route.name === 'Profile') {
@@ -37,7 +41,7 @@ export default function TabNavigator({ navigation }){
                         iconName = focused ? 'options' : 'options-outline';
                     }
 
-                    return <Ionicons name={iconName} size={size} color={color}/>
+                    return <Ionicons name={iconName} size={iconSize} color={iconColor}/>
                 },
             })}
             >
