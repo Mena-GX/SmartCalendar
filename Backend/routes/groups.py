@@ -35,7 +35,6 @@ def delete_group(group_id):
 
 # Group Members management
 @groups.get("/<group_id>/members")
-@groups.get("/members/<group_id>")
 @auth_required
 def get_group_members(group_id):
     """List all members and their roles in a group."""

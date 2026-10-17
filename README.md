@@ -20,8 +20,6 @@ Install the dependencies: `pip install -r requirements.txt`
 
 Copy `Backend/.env.example` to `Backend/.env` and fill in the Supabase URL and secret key.
 
-If your Supabase database was created before the event description and hex color changes, run `Backend/db/migrations/001_event_description_hex_color.sql` once in the Supabase SQL editor.
-
 Run the app: `python app.py`
 
 For the frontend, copy `SmartCalendar/.env.example` to `SmartCalendar/.env.local` and set `EXPO_PUBLIC_API_URL` to your computer's LAN IP with port 5000. Your phone and computer must be on the same network. Then in `SmartCalendar/` run `npm install` and `npx expo start`.
