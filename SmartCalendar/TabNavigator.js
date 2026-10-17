@@ -66,61 +66,76 @@ export default function TabNavigator({ navigation }){
             </Tab.Navigator>
 
             {createMenuOpen && (
-                <View
-                    style={{
-                        position: 'absolute',
-                        bottom: 100,
-                        alignSelf: 'center',
-                        //backgroundColor: 'white',
-                        borderRadius: 15,
-                        padding: 10,
-                    }}
-                >
+                <>
                     <TouchableOpacity
-                        onPress={() => {
-                            setCreateMenuOpen(false);
-                            navigation.navigate('CreateCalendar');
+                        activeOpacity={1}
+                        onPress={() => setCreateMenuOpen(false)}
+                        style={{
+                            position: 'absolute',
+                            top:0,
+                            bottom:0,
+                            left:0,
+                            right:0,
+                            zIndex:1,
                         }}
-                    >
-                        <Text
-                            style={{
-                                textAlign: 'center',
-                                margin: 10,
-                                fontSize: 15,
-                            }}
-                        >Calendar</Text>
-                    </TouchableOpacity>
+                    />
 
-                    <TouchableOpacity
-                        onPress={() => {
-                            setCreateMenuOpen(false);
-                            navigation.navigate('CreateEvent');
+                    <View
+                        style={{
+                            position: 'absolute',
+                            bottom: 100,
+                            alignSelf: 'center',
+                            //backgroundColor: 'white',
+                            borderRadius: 15,
+                            padding: 10,
                         }}
                     >
-                        <Text
-                            style={{
-                                textAlign: 'center',
-                                margin: 10,
-                                fontSize: 15,
+                        <TouchableOpacity
+                            onPress={() => {
+                                setCreateMenuOpen(false);
+                                navigation.navigate('CreateCalendar');
                             }}
-                        >Event</Text>
-                    </TouchableOpacity>
+                        >
+                            <Text
+                                style={{
+                                    textAlign: 'center',
+                                    margin: 10,
+                                    fontSize: 15,
+                                }}
+                            >Calendar</Text>
+                        </TouchableOpacity>
 
-                    <TouchableOpacity
-                        onPress={() => {
-                            setCreateMenuOpen(false);
-                            navigation.navigate('CreateGroup');
-                        }}
-                    >
-                        <Text
-                            style={{
-                                textAlign: 'center',
-                                margin: 10,
-                                fontSize: 15,
+                        <TouchableOpacity
+                            onPress={() => {
+                                setCreateMenuOpen(false);
+                                navigation.navigate('CreateEvent');
                             }}
-                        >Group</Text>
-                    </TouchableOpacity>
-                </View>
+                        >
+                            <Text
+                                style={{
+                                    textAlign: 'center',
+                                    margin: 10,
+                                    fontSize: 15,
+                                }}
+                            >Event</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={() => {
+                                setCreateMenuOpen(false);
+                                navigation.navigate('CreateGroup');
+                            }}
+                        >
+                            <Text
+                                style={{
+                                    textAlign: 'center',
+                                    margin: 10,
+                                    fontSize: 15,
+                                }}
+                            >Group</Text>
+                        </TouchableOpacity>
+                    </View>
+                </>
             )}
         </View>
         
