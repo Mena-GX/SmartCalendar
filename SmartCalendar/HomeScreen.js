@@ -26,20 +26,26 @@ export default function HomeScreen({ navigation, route }) {
     const [sidebarVisible, setSidebarVisible] = useState(false);
 
     const { calendars, selectedCalendarIds, toggleCalendar } = useCalendar();
+    // Only show events from selected calendars.
+    const visibleEvents = useMemo(() => {
+        return events.filter((event) =>
+            selectedCalendarIds.includes(event.calendarId || 'personal')
+        );
+    }, [events, selectedCalendarIds]);
 
-    // Mark dates that contain events
+    // Mark dates containing events from visible calendars.
     const markedDates = useMemo(() => {
         const markings = {};
 
-        events.forEach((event) => {
+        visibleEvents.forEach((event) => {
             markings[event.date] = {
                 marked: true,
-                dotColor: '#808080',
+                dotColor: event.color || '#808080',
             };
         });
 
         return markings;
-    }, [events]);
+    }, [visibleEvents]);
 
     // Get events for the currently selected date
     const selectedDateEvents = useMemo(() => {
@@ -48,9 +54,9 @@ export default function HomeScreen({ navigation, route }) {
             .sort((a, b) => a.startTime.localeCompare(b.startTime));
     }, [events, selectedDate]);
 
-    // Convert stored events to Calendar Kit event format
+    // Convert visible events to Calendar Kit format.
     const timelineEvents = useMemo(() => {
-        return events.map((event) => ({
+        return visibleEvents.map((event) => ({
             id: String(event.id),
             title: event.title,
             start: {
@@ -59,9 +65,9 @@ export default function HomeScreen({ navigation, route }) {
             end: {
                 dateTime: `${event.date}T${event.endTime}:00`,
             },
-            color: '#808080',
+            color: event.color || '#808080',
         }));
-    }, [events]);
+    }, [visibleEvents]);
 
     // Format 24-hour time into AM/PM
     const displayTime = (time) => {

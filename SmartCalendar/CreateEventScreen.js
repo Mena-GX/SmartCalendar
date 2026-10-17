@@ -17,7 +17,8 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useEvents } from './EventContext';
-
+import { useCalendar } from './CalendarContext';
+import { useAuth } from './AuthContext';
 
 // Get today's date in local time
 const getToday = () => {
@@ -69,6 +70,12 @@ const parseStoredTime = (time, fallbackHour) => {
 export default function CreateEventScreen({ navigation, route }) {
   const { events, addEvent, updateEvent } = useEvents();
 
+  // Get the calendars created by the user.
+  const { calendars } = useCalendar();
+
+  // Check whether the user is signed in or using guest mode.
+  const { user } = useAuth();
+
   // Create / Edit mode
   const eventId = route?.params?.eventId;
 
@@ -110,6 +117,22 @@ export default function CreateEventScreen({ navigation, route }) {
   const [selectedCalendar, setSelectedCalendar] = useState(
     initialValues.calendarId
   );
+
+  // Find the calendar currently selected for this event.
+  const selectedCalendarData = calendars.find(
+    (calendar) => calendar.id === selectedCalendar
+  );
+
+  // Display the selected calendar's name.
+  const selectedCalendarName =
+    selectedCalendarData?.name ||
+    (selectedCalendar === 'personal' ? 'Personal' : 'Unavailable Calendar');
+
+  // Get the selected calendar's color.
+  const selectedCalendarColor =
+    selectedCalendarData?.color ||
+    existingEvent?.color ||
+    '#808080';
 
   // Dropdown and picker visibility
   const [showCalendarOptions, setShowCalendarOptions] =
@@ -234,7 +257,7 @@ export default function CreateEventScreen({ navigation, route }) {
       description: description.trim(),
       calendarId: selectedCalendar,
       groupId: existingEvent?.groupId || null,
-      color: existingEvent?.color || '#808080',
+      color: selectedCalendarColor,
     };
 
     try {
@@ -266,7 +289,7 @@ export default function CreateEventScreen({ navigation, route }) {
 
         Alert.alert(
           'Event Created',
-          'Your event has been added to your personal calendar!',
+          `Your event has been added to ${selectedCalendarName}!`,
           [
             {
               text: 'OK',
@@ -513,28 +536,23 @@ export default function CreateEventScreen({ navigation, route }) {
 
         <Pressable
           style={styles.selectorButton}
-          onPress={() =>
-            setShowCalendarOptions(!showCalendarOptions)
-          }
+          onPress={() => setShowCalendarOptions(!showCalendarOptions)}
         >
           <View style={styles.calendarOptionRow}>
-            <Ionicons
-              name="calendar-outline"
-              size={20}
-              color="#555"
+            <View
+              style={[
+                styles.calendarColorDot,
+                { backgroundColor: selectedCalendarColor },
+              ]}
             />
 
             <Text style={styles.selectorText}>
-              Personal Calendar
+              {selectedCalendarName}
             </Text>
           </View>
 
           <Ionicons
-            name={
-              showCalendarOptions
-                ? 'chevron-up'
-                : 'chevron-down'
-            }
+            name={showCalendarOptions ? 'chevron-up' : 'chevron-down'}
             size={20}
             color="#555"
           />
@@ -547,71 +565,56 @@ export default function CreateEventScreen({ navigation, route }) {
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
             >
-              {/* Personal Calendar */}
-              <Pressable
-                style={styles.calendarOption}
-                onPress={() => {
-                  setSelectedCalendar('personal');
-                  setShowCalendarOptions(false);
-                }}
-              >
-                <Ionicons
-                  name="calendar-outline"
-                  size={20}
-                  color="#555"
-                />
+              {/* Display calendars from CalendarContext */}
+              {calendars.map((calendar) => {
+                // Custom calendars are currently frontend-only.
+                const unavailable =
+                  !!user && calendar.id !== 'personal';
 
-                <View style={styles.calendarOptionText}>
-                  <Text style={styles.calendarOptionTitle}>
-                    Personal Calendar
-                  </Text>
+                return (
+                  <Pressable
+                    key={calendar.id}
+                    style={[
+                      styles.calendarOption,
+                      unavailable && styles.calendarOptionDisabled,
+                    ]}
+                    disabled={unavailable}
+                    onPress={() => {
+                      setSelectedCalendar(calendar.id);
+                      setShowCalendarOptions(false);
+                    }}
+                  >
+                    {/* Calendar color */}
+                    <View
+                      style={[
+                        styles.calendarColorDot,
+                        { backgroundColor: calendar.color },
+                      ]}
+                    />
 
-                  <Text style={styles.calendarOptionSubtitle}>
-                    Available
-                  </Text>
-                </View>
+                    <View style={styles.calendarOptionText}>
+                      <Text style={styles.calendarOptionTitle}>
+                        {calendar.name}
+                      </Text>
 
-                {selectedCalendar === 'personal' && (
-                  <Ionicons
-                    name="checkmark-circle"
-                    size={22}
-                    color="#666"
-                  />
-                )}
-              </Pressable>
+                      <Text style={styles.calendarOptionSubtitle}>
+                        {unavailable
+                          ? 'Backend integration pending'
+                          : 'Available'}
+                      </Text>
+                    </View>
 
-              {/* Future group calendars */}
-              {['Group 1', 'Group 2'].map((group) => (
-                <View
-                  key={group}
-                  style={[
-                    styles.calendarOption,
-                    styles.calendarOptionDisabled,
-                  ]}
-                >
-                  <Ionicons
-                    name="people-outline"
-                    size={20}
-                    color="#AAAAAA"
-                  />
-
-                  <View style={styles.calendarOptionText}>
-                    <Text style={styles.disabledOptionTitle}>
-                      {group}
-                    </Text>
-
-                    <Text style={styles.calendarOptionSubtitle}>
-                      Coming Soon
-                    </Text>
-                  </View>
-
-                  <Ionicons
-                    name="lock-closed-outline"
-                    size={18}
-                    color="#AAAAAA"
-                  />
-                </View>
-              ))}
+                    {/* Show checkmark beside selected calendar */}
+                    {selectedCalendar === calendar.id && (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={22}
+                        color="#666"
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
             </ScrollView>
           </View>
         )}
@@ -809,7 +812,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
-
+  calendarColorDot: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+  },
   calendarOptionRow: {
     flexDirection: 'row',
     alignItems: 'center',
