@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+BACKEND_DIR="$SCRIPT_DIR/Backend"
+FRONTEND_DIR="$SCRIPT_DIR/SmartCalendar"
+
+BACKEND_PID=""
+TUNNEL_PID=""
+TUNNEL_LOG=""
+
+cleanup() {
+    echo ""
+    echo "Stopping background processes..."
+    if [ -n "$TUNNEL_PID" ] && kill -0 "$TUNNEL_PID" 2>/dev/null; then
+        echo "Killing localtunnel (PID $TUNNEL_PID)..."
+        kill "$TUNNEL_PID" 2>/dev/null || true
+    fi
+    if [ -n "$BACKEND_PID" ] && kill -0 "$BACKEND_PID" 2>/dev/null; then
+        echo "Killing Flask backend (PID $BACKEND_PID)..."
+        # Terminate any child processes (such as Flask reloader)
+        pkill -P "$BACKEND_PID" 2>/dev/null || true
+        kill "$BACKEND_PID" 2>/dev/null || true
+    fi
+    if [ -n "$TUNNEL_LOG" ] && [ -f "$TUNNEL_LOG" ]; then
+        rm -f "$TUNNEL_LOG"
+    fi
+    echo "All services stopped."
+}
+
+# Trap exit signals to ensure cleanup
+trap cleanup EXIT INT TERM
+
+# 1. Setup Python virtual environment for Backend
+VENV_DIR="$BACKEND_DIR/.venv"
+if [ ! -f "$VENV_DIR/bin/python3" ]; then
+    if ! command -v python3 &>/dev/null; then
+        echo "Error: python3 is required to create a virtual environment, but was not found." >&2
+        exit 1
+    fi
+    echo "Virtual environment not found at $VENV_DIR. Creating one..."
+    python3 -m venv "$VENV_DIR"
+
+    if [ -f "$BACKEND_DIR/requirements.txt" ]; then
+        echo "Installing backend dependencies from requirements.txt..."
+        "$VENV_DIR/bin/pip" install --upgrade pip
+        "$VENV_DIR/bin/pip" install -r "$BACKEND_DIR/requirements.txt"
+    fi
+fi
+
+PYTHON_BIN="$VENV_DIR/bin/python3"
+
+# 2. Start Backend
+echo "Starting Flask backend on port 5000..."
+(cd "$BACKEND_DIR" && "$PYTHON_BIN" app.py) &
+BACKEND_PID=$!
+
+# Wait briefly for Flask to initialize
+sleep 2
+
+# 3. Start localtunnel
+TUNNEL_LOG=$(mktemp)
+echo "Starting localtunnel for port 5000..."
+npx localtunnel --port 5000 > "$TUNNEL_LOG" 2>&1 &
+TUNNEL_PID=$!
+
+echo "Waiting for tunnel URL..."
+TUNNEL_URL=""
+for i in {1..25}; do
+    if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+        echo "Error: localtunnel process terminated unexpectedly." >&2
+        cat "$TUNNEL_LOG" >&2
+        exit 1
+    fi
+    TUNNEL_URL=$(grep -o 'https://[^ ]*loca\.lt' "$TUNNEL_LOG" | head -n 1 || true)
+    if [ -n "$TUNNEL_URL" ]; then
+        break
+    fi
+    sleep 1
+done
+
+if [ -z "$TUNNEL_URL" ]; then
+    echo "Error: Failed to obtain localtunnel URL." >&2
+    cat "$TUNNEL_LOG" >&2
+    exit 1
+fi
+
+echo "=========================================="
+echo "Tunnel ready: $TUNNEL_URL"
+echo "=========================================="
+
+# 4. Export EXPO_PUBLIC_API_URL and update .env.local
+export EXPO_PUBLIC_API_URL="$TUNNEL_URL"
+
+ENV_LOCAL="$FRONTEND_DIR/.env.local"
+if [ -f "$ENV_LOCAL" ]; then
+    if grep -q "^EXPO_PUBLIC_API_URL=" "$ENV_LOCAL"; then
+        sed -i "s|^EXPO_PUBLIC_API_URL=.*|EXPO_PUBLIC_API_URL=$TUNNEL_URL|" "$ENV_LOCAL"
+    else
+        echo "EXPO_PUBLIC_API_URL=$TUNNEL_URL" >> "$ENV_LOCAL"
+    fi
+else
+    echo "EXPO_PUBLIC_API_URL=$TUNNEL_URL" > "$ENV_LOCAL"
+fi
+echo "Set EXPO_PUBLIC_API_URL to: $EXPO_PUBLIC_API_URL"
+
+# 5. Start Frontend
+echo "Starting Expo frontend..."
+cd "$FRONTEND_DIR"
+npx expo start --tunnel
