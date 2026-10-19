@@ -1,9 +1,11 @@
-from supabase import Client, ClientOptions, create_client
+from datetime import datetime
+from functools import wraps
+import os
+import re
 from uuid import UUID
 from dotenv import load_dotenv
 from flask import request, g
-from functools import wraps
-import os
+from supabase import Client, ClientOptions, create_client
 
 load_dotenv()
 
@@ -63,3 +65,32 @@ def is_uuid(value):
         return True
     except ValueError:
         return False
+
+def fetch_owned_calendar(calendar_id, user_id):
+    """Fetches a calendar row if owned by user_id, else returns None."""
+    if not is_uuid(calendar_id):
+        return None
+    result = (
+        supabase.table("calendars")
+        .select("*")
+        .eq("id", calendar_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+def owns_calendar(calendar_id, user_id):
+    """Returns True if the calendar exists and is owned by user_id, else False."""
+    return bool(fetch_owned_calendar(calendar_id, user_id))
+
+HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+def parse_time(value):
+    """Parses an ISO 8601 timestamp string and ensures it is timezone-aware."""
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    # Naive times are ambiguous and can't be compared with aware ones
+    return parsed if parsed.tzinfo else None

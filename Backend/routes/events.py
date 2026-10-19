@@ -1,14 +1,19 @@
-from datetime import datetime
-import re
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, get_personal_calendar_id, is_uuid
+from helpers import (
+    supabase,
+    auth_required,
+    get_personal_calendar_id,
+    is_uuid,
+    owns_calendar,
+    parse_time,
+    HEX_COLOR,
+)
 
 events = Blueprint('events', __name__)
 
 # inner join lets us filter on the calendar owner, since the secret key skips rls
 EVENT_SELECT = "*, calendars!inner(name, user_id)"
 EDITABLE_FIELDS = ("title", "start_time", "end_time", "description", "color", "calendar_id")
-HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 def owned_events_query(user_id):
     return supabase.table("events").select(EVENT_SELECT).eq("calendars.user_id", user_id)
@@ -18,27 +23,6 @@ def fetch_owned_event(event_id, user_id):
         return None
     result = owned_events_query(user_id).eq("id", event_id).limit(1).execute()
     return result.data[0] if result.data else None
-
-def owns_calendar(calendar_id, user_id):
-    if not is_uuid(calendar_id):
-        return False
-    result = (
-        supabase.table("calendars")
-        .select("id")
-        .eq("id", calendar_id)
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
-    return bool(result.data)
-
-def parse_time(value):
-    try:
-        parsed = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
-        return None
-    # naive times are ambiguous and can't be compared with aware ones
-    return parsed if parsed.tzinfo else None
 
 def validate_event(event):
     """returns an error message, or None if the merged event is valid"""

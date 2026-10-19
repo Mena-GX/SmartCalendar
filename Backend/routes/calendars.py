@@ -3,7 +3,13 @@ from uuid import UUID
 from flask import Blueprint, request, g
 import httpx
 from icalendar import Calendar
-from helpers import supabase, auth_required, get_personal_calendar_id, is_uuid
+from helpers import (
+    supabase,
+    auth_required,
+    get_personal_calendar_id,
+    is_uuid,
+    fetch_owned_calendar,
+)
 
 calendars = Blueprint("calendars", __name__)
 
@@ -20,13 +26,6 @@ def validate_calendar(calendar):
     if not (calendar.get("name") or "").strip():
         return "Name is required"
     return None
-
-
-def fetch_owned_calendar(calendarId, userId):
-    if not is_uuid(calendarId):
-        return None
-    result = owned_calendars_query(userId).eq("id", calendarId).limit(1).execute()
-    return result.data[0] if result.data else None
 
 
 def parse_ics_dt(prop):
