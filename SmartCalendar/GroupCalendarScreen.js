@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View, Pressable, ScrollView, Alert } from 'react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState} from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
 import AntDesign from '@expo/vector-icons/AntDesign';
@@ -252,6 +252,7 @@ export default function GroupCalendarScreen({navigation, route}){
 
                     <CalendarContainer 
                         style={styles.dayContainer}
+                        scrollToNow={false}
                         numberOfDays={1}
                         events={timelineEvents}
                         initialDate={selectedDate}

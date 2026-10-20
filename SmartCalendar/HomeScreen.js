@@ -190,6 +190,7 @@ export default function HomeScreen({ navigation, route }) {
 
                     <CalendarContainer 
                         style={styles.dayContainer}
+                        scrollToNow={false}
                         numberOfDays={1}
                         events={timelineEvents}
                         initialDate={selectedDate}
