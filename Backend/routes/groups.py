@@ -33,27 +33,245 @@ def delete_group(group_id):
     """Delete a group - creator/admin only."""
     pass
 
+def fetch_group(group_id):
+    """Fetches a group row by ID, or None if invalid or not found."""
+    if not is_uuid(group_id):
+        return None
+    res = (
+        supabase.table("groups")
+        .select("id, created_by, name, created_at")
+        .eq("id", group_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def get_membership(group_id, user_id):
+    """Fetches a membership row for a given group and user, or None."""
+    if not is_uuid(group_id) or not is_uuid(user_id):
+        return None
+    res = (
+        supabase.table("group_members")
+        .select("group_id, user_id, role, joined_at")
+        .eq("group_id", group_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def is_group_admin(group_id, user_id):
+    """Returns True if user_id is an admin of group_id, else False."""
+    membership = get_membership(group_id, user_id)
+    return bool(membership and membership.get("role") == "admin")
+
+
 # Group Members management
 @groups.get("/<group_id>/members")
 @auth_required
 def get_group_members(group_id):
     """List all members and their roles in a group."""
-    pass
+    if not is_uuid(group_id):
+        return {"error": "Invalid group ID"}, 400
+
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
+
+    current_membership = get_membership(group_id, g.current_user.id)
+    if not current_membership:
+        return {"error": "Forbidden: You are not a member of this group"}, 403
+
+    try:
+        res = (
+            supabase.table("group_members")
+            .select("group_id, user_id, role, joined_at, profiles(id, username, name)")
+            .eq("group_id", group_id)
+            .order("joined_at")
+            .execute()
+        )
+    except Exception as e:
+        return {"error": str(e)}, 400
+
+    members = []
+    for row in res.data or []:
+        profile = row.get("profiles") or {}
+        members.append({
+            "user_id": row["user_id"],
+            "role": row["role"],
+            "joined_at": row.get("joined_at"),
+            "username": profile.get("username"),
+            "name": profile.get("name"),
+        })
+
+    return {"members": members}, 200
+
 
 @groups.post("/<group_id>/members")
 @auth_required
 def add_group_member(group_id):
     """Add a user to the group - admin only."""
-    pass
+    if not is_uuid(group_id):
+        return {"error": "Invalid group ID"}, 400
+
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
+
+    if not is_group_admin(group_id, g.current_user.id):
+        return {"error": "Forbidden: Admin privileges required"}, 403
+
+    data = request.get_json(silent=True) or {}
+    user_id = data.get("user_id")
+    if not user_id:
+        return {"error": "user_id is required"}, 400
+    if not is_uuid(user_id):
+        return {"error": "Invalid user ID"}, 400
+
+    role = data.get("role", "member")
+    if role not in ("admin", "member"):
+        return {"error": "Role must be 'admin' or 'member'"}, 400
+
+    user_res = (
+        supabase.table("profiles")
+        .select("id, username, name")
+        .eq("id", user_id)
+        .limit(1)
+        .execute()
+    )
+    if not user_res.data:
+        return {"error": "User not found"}, 404
+
+    if get_membership(group_id, user_id):
+        return {"error": "User is already a member of this group"}, 409
+
+    try:
+        insert_res = (
+            supabase.table("group_members")
+            .insert({
+                "group_id": group_id,
+                "user_id": user_id,
+                "role": role,
+            })
+            .execute()
+        )
+    except Exception as e:
+        return {"error": str(e)}, 400
+
+    member_row = insert_res.data[0] if insert_res.data else {"group_id": group_id, "user_id": user_id, "role": role}
+    user_profile = user_res.data[0]
+    return {
+        "member": {
+            "group_id": group_id,
+            "user_id": user_id,
+            "role": member_row.get("role", role),
+            "joined_at": member_row.get("joined_at"),
+            "username": user_profile.get("username"),
+            "name": user_profile.get("name"),
+        },
+        "message": "Member added successfully",
+    }, 201
+
 
 @groups.put("/<group_id>/members/<user_id>")
 @auth_required
 def update_group_member_role(group_id, user_id):
     """Promote or demote a member's role (admin vs member) - admin only."""
-    pass
+    if not is_uuid(group_id) or not is_uuid(user_id):
+        return {"error": "Invalid ID format"}, 400
+
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
+
+    if not is_group_admin(group_id, g.current_user.id):
+        return {"error": "Forbidden: Admin privileges required"}, 403
+
+    data = request.get_json(silent=True) or {}
+    role = data.get("role")
+    if role not in ("admin", "member"):
+        return {"error": "Role must be 'admin' or 'member'"}, 400
+
+    target_membership = get_membership(group_id, user_id)
+    if not target_membership:
+        return {"error": "Member not found in group"}, 404
+
+    # Prevent demoting the only admin
+    if target_membership.get("role") == "admin" and role == "member":
+        admins = (
+            supabase.table("group_members")
+            .select("user_id")
+            .eq("group_id", group_id)
+            .eq("role", "admin")
+            .execute()
+        )
+        if len(admins.data or []) <= 1:
+            return {"error": "Cannot demote the only admin of the group"}, 400
+
+    try:
+        update_res = (
+            supabase.table("group_members")
+            .update({"role": role})
+            .eq("group_id", group_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+    except Exception as e:
+        return {"error": str(e)}, 400
+
+    member_row = update_res.data[0] if update_res.data else target_membership
+    return {
+        "member": member_row,
+        "message": "Member role updated successfully",
+    }, 200
+
 
 @groups.delete("/<group_id>/members/<user_id>")
 @auth_required
 def remove_group_member(group_id, user_id):
     """Remove a member from the group (admin) or leave the group (self)."""
-    pass
+    if not is_uuid(group_id) or not is_uuid(user_id):
+        return {"error": "Invalid ID format"}, 400
+
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
+
+    target_membership = get_membership(group_id, user_id)
+    if not target_membership:
+        return {"error": "Member not found in group"}, 404
+
+    is_self = (g.current_user.id == user_id)
+    is_admin = is_group_admin(group_id, g.current_user.id)
+    if not (is_self or is_admin):
+        return {"error": "Forbidden: You can only remove yourself or you must be an admin"}, 403
+
+    # If an admin is leaving or being removed, ensure another admin remains if other members exist
+    if target_membership.get("role") == "admin":
+        admins = (
+            supabase.table("group_members")
+            .select("user_id")
+            .eq("group_id", group_id)
+            .eq("role", "admin")
+            .execute()
+        )
+        if len(admins.data or []) <= 1:
+            all_members = (
+                supabase.table("group_members")
+                .select("user_id")
+                .eq("group_id", group_id)
+                .execute()
+            )
+            if len(all_members.data or []) > 1:
+                return {
+                    "error": "Cannot remove the only admin while other members remain. Promote another admin first."
+                }, 400
+
+    try:
+        supabase.table("group_members").delete().eq("group_id", group_id).eq("user_id", user_id).execute()
+    except Exception as e:
+        return {"error": str(e)}, 400
+
+    return {"message": "Member removed from group successfully"}, 200
