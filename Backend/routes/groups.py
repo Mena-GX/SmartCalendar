@@ -1,5 +1,12 @@
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, is_uuid
+from helpers import (
+    supabase,
+    auth_required,
+    is_uuid,
+    fetch_group,
+    get_group_membership,
+    is_group_admin,
+)
 
 groups = Blueprint('groups', __name__)
 
@@ -7,65 +14,151 @@ groups = Blueprint('groups', __name__)
 @auth_required
 def get_groups():
     """List all groups the current user belongs to or created."""
-    pass
+    user_id = g.current_user.id
+    try:
+        res = (
+            supabase.table("groups")
+            .select("id, name, created_by, created_at, group_members!inner(role, joined_at)")
+            .eq("group_members.user_id", user_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception as e:
+        return {"error": str(e)}, 400
+
+    groups_data = []
+    for row in res.data or []:
+        memberships = row.get("group_members") or []
+        membership = memberships[0] if memberships else {}
+        groups_data.append({
+            "id": row["id"],
+            "name": row["name"],
+            "created_by": row["created_by"],
+            "created_at": row["created_at"],
+            "role": membership.get("role", "member"),
+            "joined_at": membership.get("joined_at"),
+        })
+
+    return {"groups": groups_data}, 200
 
 @groups.post("/")
 @auth_required
 def create_group():
     """Create a new group (creator is automatically assigned admin role)."""
-    pass
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return {"error": "Group name is required"}, 400
+
+    user_id = g.current_user.id
+    new_group = {
+        "name": name,
+        "created_by": user_id,
+    }
+
+    try:
+        res = supabase.table("groups").insert(new_group).execute()
+    except Exception as e:
+        return {"error": str(e)}, 400
+
+    if not res.data:
+        return {"error": "Failed to create group"}, 500
+
+    created_group = res.data[0]
+    return {
+        "group": {
+            **created_group,
+            "role": "admin",
+        },
+        "message": "Group created successfully",
+    }, 201
 
 @groups.get("/<group_id>")
 @auth_required
 def get_group(group_id):
     """Get details for a specific group."""
-    pass
+    if not is_uuid(group_id):
+        return {"error": "Invalid group ID"}, 400
+
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
+
+    membership = get_group_membership(group_id, g.current_user.id)
+    if not membership:
+        return {"error": "Forbidden: You are not a member of this group"}, 403
+
+    try:
+        count_res = (
+            supabase.table("group_members")
+            .select("user_id", count="exact")
+            .eq("group_id", group_id)
+            .execute()
+        )
+        member_count = count_res.count if count_res.count is not None else 1
+    except Exception:
+        member_count = 1
+
+    return {
+        "group": {
+            **group,
+            "role": membership.get("role", "member"),
+            "joined_at": membership.get("joined_at"),
+            "member_count": member_count,
+        }
+    }, 200
 
 @groups.put("/<group_id>")
 @auth_required
 def edit_group(group_id):
     """Edit group details (e.g. name) - admin only."""
-    pass
+    if not is_uuid(group_id):
+        return {"error": "Invalid group ID"}, 400
+
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
+
+    if not is_group_admin(group_id, g.current_user.id):
+        return {"error": "Forbidden: Admin privileges required"}, 403
+
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return {"error": "Group name is required"}, 400
+
+    try:
+        res = supabase.table("groups").update({"name": name}).eq("id", group_id).execute()
+    except Exception as e:
+        return {"error": str(e)}, 400
+
+    return {
+        "group": res.data[0] if res.data else {**group, "name": name},
+        "message": "Group updated successfully",
+    }, 200
 
 @groups.delete("/<group_id>")
 @auth_required
 def delete_group(group_id):
     """Delete a group - creator/admin only."""
-    pass
-
-def fetch_group(group_id):
-    """Fetches a group row by ID, or None if invalid or not found."""
     if not is_uuid(group_id):
-        return None
-    res = (
-        supabase.table("groups")
-        .select("id, created_by, name, created_at")
-        .eq("id", group_id)
-        .limit(1)
-        .execute()
-    )
-    return res.data[0] if res.data else None
+        return {"error": "Invalid group ID"}, 400
 
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
 
-def get_membership(group_id, user_id):
-    """Fetches a membership row for a given group and user, or None."""
-    if not is_uuid(group_id) or not is_uuid(user_id):
-        return None
-    res = (
-        supabase.table("group_members")
-        .select("group_id, user_id, role, joined_at")
-        .eq("group_id", group_id)
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
-    return res.data[0] if res.data else None
+    is_creator = (group.get("created_by") == g.current_user.id)
+    is_admin = is_group_admin(group_id, g.current_user.id)
+    if not (is_creator or is_admin):
+        return {"error": "Forbidden: Only group creator or admin can delete the group"}, 403
 
+    try:
+        supabase.table("groups").delete().eq("id", group_id).execute()
+    except Exception as e:
+        return {"error": str(e)}, 400
 
-def is_group_admin(group_id, user_id):
-    """Returns True if user_id is an admin of group_id, else False."""
-    membership = get_membership(group_id, user_id)
-    return bool(membership and membership.get("role") == "admin")
+    return {"message": "Group deleted successfully"}, 200
 
 
 # Group Members management
@@ -80,7 +173,7 @@ def get_group_members(group_id):
     if not group:
         return {"error": "Group not found"}, 404
 
-    current_membership = get_membership(group_id, g.current_user.id)
+    current_membership = get_group_membership(group_id, g.current_user.id)
     if not current_membership:
         return {"error": "Forbidden: You are not a member of this group"}, 403
 
@@ -144,7 +237,7 @@ def add_group_member(group_id):
     if not user_res.data:
         return {"error": "User not found"}, 404
 
-    if get_membership(group_id, user_id):
+    if get_group_membership(group_id, user_id):
         return {"error": "User is already a member of this group"}, 409
 
     try:
@@ -194,7 +287,7 @@ def update_group_member_role(group_id, user_id):
     if role not in ("admin", "member"):
         return {"error": "Role must be 'admin' or 'member'"}, 400
 
-    target_membership = get_membership(group_id, user_id)
+    target_membership = get_group_membership(group_id, user_id)
     if not target_membership:
         return {"error": "Member not found in group"}, 404
 
@@ -239,7 +332,7 @@ def remove_group_member(group_id, user_id):
     if not group:
         return {"error": "Group not found"}, 404
 
-    target_membership = get_membership(group_id, user_id)
+    target_membership = get_group_membership(group_id, user_id)
     if not target_membership:
         return {"error": "Member not found in group"}, 404
 

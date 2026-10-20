@@ -94,3 +94,42 @@ def parse_time(value):
         return None
     # Naive times are ambiguous and can't be compared with aware ones
     return parsed if parsed.tzinfo else None
+
+def fetch_group(group_id):
+    """Fetches a group row by ID, or None if invalid or not found."""
+    if not is_uuid(group_id):
+        return None
+    res = (
+        supabase.table("groups")
+        .select("id, created_by, name, created_at")
+        .eq("id", group_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def get_group_membership(group_id, user_id):
+    """Fetches a membership row for a given group and user, or None."""
+    if not is_uuid(group_id) or not is_uuid(user_id):
+        return None
+    res = (
+        supabase.table("group_members")
+        .select("group_id, user_id, role, joined_at")
+        .eq("group_id", group_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def is_group_member(group_id, user_id):
+    """Returns True if user_id is a member of group_id, else False."""
+    return bool(get_group_membership(group_id, user_id))
+
+
+def is_group_admin(group_id, user_id):
+    """Returns True if user_id is an admin of group_id, else False."""
+    membership = get_group_membership(group_id, user_id)
+    return bool(membership and membership.get("role") == "admin")
