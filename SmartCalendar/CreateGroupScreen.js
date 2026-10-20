@@ -81,13 +81,21 @@ export default function CreateGroupScreen({navigation, route}){
 
             console.log('Group created: ', newGroup);
 
-            navigation.navigate({
-                name: 'GroupsScreen',
+            // navigation.navigate({
+            //     name: 'GroupsScreen',
+            //     params: {
+            //         newGroup,
+            //     },
+            //     merge: true,
+            // });
+
+            navigation.navigate('MainTabs', {
+                screen: 'Groups',
                 params: {
-                    newGroup,
+                    newGroup
                 },
-                merge: true,
             });
+            
         } catch (error) {
             console.error('Failed to create group:', error);
 

@@ -241,11 +241,10 @@ export default function HomeScreen({ navigation, route }) {
                                         style={styles.calendarRow}
                                         onPress={() => toggleCalendar(calendar.id)}
                                     >
-                                        <View
-                                            style={[
-                                                styles.calendarColor,
-                                                { backgroundColor: calendar.color },
-                                            ]}
+                                        <AntDesign
+                                            name={isSelected ? 'check-square' : 'border'}
+                                            size={20}
+                                            color={isSelected ? '#4f46e5' : '#9ca3af'}
                                         />
 
                                         <Text
@@ -255,10 +254,11 @@ export default function HomeScreen({ navigation, route }) {
                                             {calendar.name}
                                         </Text>
 
-                                        <AntDesign
-                                            name={isSelected ? 'check-square' : 'border'}
-                                            size={20}
-                                            color={isSelected ? '#4f46e5' : '#9ca3af'}
+                                        <View
+                                            style={[
+                                                styles.calendarColor,
+                                                { backgroundColor: calendar.color },
+                                            ]}
                                         />
                                     </Pressable>
                                 );
