@@ -133,3 +133,55 @@ def is_group_admin(group_id, user_id):
     """Returns True if user_id is an admin of group_id, else False."""
     membership = get_group_membership(group_id, user_id)
     return bool(membership and membership.get("role") == "admin")
+
+
+def fetch_group_calendar(group_id):
+    """Fetches the group calendar row for a given group_id, or None."""
+    if not is_uuid(group_id):
+        return None
+    res = (
+        supabase.table("calendars")
+        .select("*")
+        .eq("group_id", group_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def fetch_accessible_calendar(calendar_id, user_id):
+    """
+    Fetches a calendar if the user owns it directly OR if it belongs to a group
+    of which the user is an active member.
+    """
+    if not is_uuid(calendar_id) or not is_uuid(user_id):
+        return None
+
+    # First check direct personal ownership
+    owned = fetch_owned_calendar(calendar_id, user_id)
+    if owned:
+        return owned
+
+    # Check if it is a group calendar accessible to this user
+    res = (
+        supabase.table("calendars")
+        .select("*")
+        .eq("id", calendar_id)
+        .limit(1)
+        .execute()
+    )
+    if not res.data:
+        return None
+
+    cal = res.data[0]
+    group_id = cal.get("group_id")
+    if group_id and is_group_member(group_id, user_id):
+        return cal
+
+    return None
+
+
+def can_access_calendar(calendar_id, user_id):
+    """Returns True if user owns the calendar or belongs to its group, else False."""
+    return bool(fetch_accessible_calendar(calendar_id, user_id))
+

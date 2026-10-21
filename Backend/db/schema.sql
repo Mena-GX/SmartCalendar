@@ -14,17 +14,21 @@ CREATE TYPE calendar_visibility AS ENUM (
 
 CREATE TABLE public.calendars (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    group_id UUID REFERENCES public.groups(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     is_favorite BOOLEAN NOT NULL DEFAULT false,
     visibility calendar_visibility NOT NULL DEFAULT 'private',
     source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'ics_feed', 'google', 'apple')),
     sync_url TEXT,
     last_synced_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT calendar_owner_check CHECK (user_id IS NOT NULL OR group_id IS NOT NULL)
 );
 
 CREATE INDEX calendars_user_id_idx ON public.calendars (user_id);
+CREATE UNIQUE INDEX calendars_group_id_idx ON public.calendars (group_id) WHERE group_id IS NOT NULL;
 
 
 CREATE TYPE event_priorities AS ENUM (
@@ -111,6 +115,10 @@ AS $$
 BEGIN
     INSERT INTO public.group_members (group_id, user_id, role)
     VALUES (NEW.id, NEW.created_by, 'admin');
+
+    INSERT INTO public.calendars (group_id, name)
+    VALUES (NEW.id, NEW.name);
+
     RETURN NEW;
 END;
 $$;

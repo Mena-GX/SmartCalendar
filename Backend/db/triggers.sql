@@ -22,3 +22,25 @@ $$;
 CREATE TRIGGER on_auth_user_created
     AFTER INSERT ON auth.users
     FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- Automatically assigns the creator as admin and creates a group calendar
+CREATE OR REPLACE FUNCTION public.handle_new_group()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+    INSERT INTO public.group_members (group_id, user_id, role)
+    VALUES (NEW.id, NEW.created_by, 'admin');
+
+    INSERT INTO public.calendars (group_id, name)
+    VALUES (NEW.id, NEW.name);
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER on_group_created
+    AFTER INSERT ON public.groups
+    FOR EACH ROW EXECUTE FUNCTION public.handle_new_group();

@@ -6,6 +6,7 @@ from helpers import (
     fetch_group,
     get_group_membership,
     is_group_admin,
+    fetch_group_calendar,
 )
 
 groups = Blueprint('groups', __name__)
@@ -26,10 +27,29 @@ def get_groups():
     except Exception as e:
         return {"error": str(e)}, 400
 
+    raw_groups = res.data or []
+    group_ids = [row["id"] for row in raw_groups]
+
+    # Pre-fetch group calendars in one query to avoid N+1 queries
+    calendars_by_group = {}
+    if group_ids:
+        try:
+            cal_res = (
+                supabase.table("calendars")
+                .select("id, name, group_id, color")
+                .in_("group_id", group_ids)
+                .execute()
+            )
+            for c in cal_res.data or []:
+                calendars_by_group[c["group_id"]] = c
+        except Exception:
+            pass
+
     groups_data = []
-    for row in res.data or []:
+    for row in raw_groups:
         memberships = row.get("group_members") or []
         membership = memberships[0] if memberships else {}
+        cal = calendars_by_group.get(row["id"])
         groups_data.append({
             "id": row["id"],
             "name": row["name"],
@@ -37,6 +57,8 @@ def get_groups():
             "created_at": row["created_at"],
             "role": membership.get("role", "member"),
             "joined_at": membership.get("joined_at"),
+            "calendar_id": cal["id"] if cal else None,
+            "calendar": cal,
         })
 
     return {"groups": groups_data}, 200
@@ -44,7 +66,7 @@ def get_groups():
 @groups.post("/")
 @auth_required
 def create_group():
-    """Create a new group (creator is automatically assigned admin role)."""
+    """Create a new group (creator is automatically assigned admin role and a group calendar is created)."""
     data = request.get_json(silent=True) or {}
     name = (data.get("name") or "").strip()
     if not name:
@@ -65,11 +87,28 @@ def create_group():
         return {"error": "Failed to create group"}, 500
 
     created_group = res.data[0]
+    group_id = created_group["id"]
+
+    # Database trigger automatically creates the calendar; fetch it, with fallback insert if migration is not yet applied
+    cal = fetch_group_calendar(group_id)
+    if not cal:
+        try:
+            cal_res = (
+                supabase.table("calendars")
+                .insert({"group_id": group_id, "name": created_group["name"]})
+                .execute()
+            )
+            cal = cal_res.data[0] if cal_res.data else None
+        except Exception:
+            cal = None
+
     return {
         "group": {
             **created_group,
             "role": "admin",
+            "calendar_id": cal["id"] if cal else None,
         },
+        "calendar": cal,
         "message": "Group created successfully",
     }, 201
 
@@ -99,14 +138,38 @@ def get_group(group_id):
     except Exception:
         member_count = 1
 
+    cal = fetch_group_calendar(group_id)
+
     return {
         "group": {
             **group,
             "role": membership.get("role", "member"),
             "joined_at": membership.get("joined_at"),
             "member_count": member_count,
-        }
+            "calendar_id": cal["id"] if cal else None,
+        },
+        "calendar": cal,
     }, 200
+
+@groups.get("/<group_id>/calendar")
+@auth_required
+def get_group_calendar_route(group_id):
+    """Fetch the calendar associated with a group."""
+    if not is_uuid(group_id):
+        return {"error": "Invalid group ID"}, 400
+
+    group = fetch_group(group_id)
+    if not group:
+        return {"error": "Group not found"}, 404
+
+    if not get_group_membership(group_id, g.current_user.id):
+        return {"error": "Forbidden: You are not a member of this group"}, 403
+
+    cal = fetch_group_calendar(group_id)
+    if not cal:
+        return {"error": "Calendar not found for this group"}, 404
+
+    return {"calendar": cal}, 200
 
 @groups.put("/<group_id>")
 @auth_required
@@ -129,11 +192,19 @@ def edit_group(group_id):
 
     try:
         res = supabase.table("groups").update({"name": name}).eq("id", group_id).execute()
+        # Keep group calendar name in sync
+        supabase.table("calendars").update({"name": name}).eq("group_id", group_id).execute()
     except Exception as e:
         return {"error": str(e)}, 400
 
+    cal = fetch_group_calendar(group_id)
+
     return {
-        "group": res.data[0] if res.data else {**group, "name": name},
+        "group": {
+            **(res.data[0] if res.data else {**group, "name": name}),
+            "calendar_id": cal["id"] if cal else None,
+        },
+        "calendar": cal,
         "message": "Group updated successfully",
     }, 200
 
