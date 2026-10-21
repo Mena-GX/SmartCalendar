@@ -1,8 +1,11 @@
-from supabase import Client, ClientOptions, create_client
-from dotenv import load_dotenv
-from flask import request, g
+from datetime import datetime
 from functools import wraps
 import os
+import re
+from uuid import UUID
+from dotenv import load_dotenv
+from flask import request, g
+from supabase import Client, ClientOptions, create_client
 
 load_dotenv()
 
@@ -55,3 +58,78 @@ def auth_required(f):
             return {"error": "Invalid or expired token", "details": str(e)}, 401
         return f(*args, **kwargs)
     return decorated_function
+
+def is_uuid(value):
+    try:
+        UUID(str(value))
+        return True
+    except ValueError:
+        return False
+
+def fetch_owned_calendar(calendar_id, user_id):
+    """Fetches a calendar row if owned by user_id, else returns None."""
+    if not is_uuid(calendar_id):
+        return None
+    result = (
+        supabase.table("calendars")
+        .select("*")
+        .eq("id", calendar_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    return result.data[0] if result.data else None
+
+def owns_calendar(calendar_id, user_id):
+    """Returns True if the calendar exists and is owned by user_id, else False."""
+    return bool(fetch_owned_calendar(calendar_id, user_id))
+
+HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+def parse_time(value):
+    """Parses an ISO 8601 timestamp string and ensures it is timezone-aware."""
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    # Naive times are ambiguous and can't be compared with aware ones
+    return parsed if parsed.tzinfo else None
+
+def fetch_group(group_id):
+    """Fetches a group row by ID, or None if invalid or not found."""
+    if not is_uuid(group_id):
+        return None
+    res = (
+        supabase.table("groups")
+        .select("id, created_by, name, created_at")
+        .eq("id", group_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def get_group_membership(group_id, user_id):
+    """Fetches a membership row for a given group and user, or None."""
+    if not is_uuid(group_id) or not is_uuid(user_id):
+        return None
+    res = (
+        supabase.table("group_members")
+        .select("group_id, user_id, role, joined_at")
+        .eq("group_id", group_id)
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def is_group_member(group_id, user_id):
+    """Returns True if user_id is a member of group_id, else False."""
+    return bool(get_group_membership(group_id, user_id))
+
+
+def is_group_admin(group_id, user_id):
+    """Returns True if user_id is an admin of group_id, else False."""
+    membership = get_group_membership(group_id, user_id)
+    return bool(membership and membership.get("role") == "admin")

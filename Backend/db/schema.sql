@@ -18,6 +18,9 @@ CREATE TABLE public.calendars (
     name TEXT NOT NULL,
     is_favorite BOOLEAN NOT NULL DEFAULT false,
     visibility calendar_visibility NOT NULL DEFAULT 'private',
+    source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'ics_feed', 'google', 'apple')),
+    sync_url TEXT,
+    last_synced_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -32,6 +35,7 @@ CREATE TYPE event_priorities AS ENUM (
 CREATE TABLE public.events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     calendar_id UUID NOT NULL REFERENCES public.calendars(id) ON DELETE CASCADE,
+    external_id TEXT,
     title TEXT NOT NULL,
     description TEXT,
     start_time TIMESTAMPTZ NOT NULL,
@@ -47,6 +51,7 @@ CREATE TABLE public.events (
 );
 
 CREATE INDEX events_calendar_id_start_time_idx ON public.events (calendar_id, start_time);
+CREATE UNIQUE INDEX events_calendar_external_id_idx ON public.events (calendar_id, external_id) WHERE external_id IS NOT NULL;
 
 
 CREATE TYPE friendship_status AS ENUM (
