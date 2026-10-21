@@ -2,80 +2,52 @@ import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity } 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState, useEffect } from 'react';
 import GroupCalendarScreen from './GroupCalendarScreen';
+import { useCalendar } from './CalendarContext';
 
 
 export default function GroupsScreen( {navigation, route} ){
+    const {groups, addGroup, addGroupCalendar} = useCalendar();
 
-    const [groups, setGroups] = useState([
-        {
-            id: 1,
-            owner_id: 123456, //would be a uuid
-            description: 'A group for the friend group',
-            name: 'Friend Group', //string
-            created_at: '2026-10-12T18:30:45Z', //needs to be a timestamp not a date
-            image: 'https://example.com/study-group.jpg',
-            members: [
-                {
-                    id: '101',
-                    avatar: 'https://example.com/member1.jpg',
-                },
-                {
-                    id: '102',
-                    avatar: 'https://example.com/member2.jpg',
-                },
-                {
-                    id: '103',
-                    avatar: 'https://example.com/member3.jpg',
-                },
-                ],
+    useEffect(() => {
+        console.log('GroupsScreens mounted');
 
-        },
+        return () => {
+            console.log('GroupScreen unmounted');
+        };
+    }, []);
 
-        {
-            id: 2,
-            owner_id: 78910, //would be a uuid
-            description: 'Study group for physics',
-            name: 'Study Group', //string
-            created_at: '2026-10-13T18:30:45Z', //needs to be a timestamp not a date
-            image: 'https://example.com/study-group.jpg',
-            members: [
-                {
-                    id: '201',
-                    avatar: 'https://example.com/member1.jpg',
-                },
-                {
-                    id: '202',
-                    avatar: 'https://example.com/member2.jpg',
-                },
-                {
-                    id: '203',
-                    avatar: 'https://example.com/member3.jpg',
-                },
-                ],
-
-        },
-    ]);
+    useEffect(() => {
+        console.log(
+            'Current group cards:',
+            groups.map((group) => ({
+                id: group.id,
+                name: group.name,
+            }))
+        );
+    }, [groups]);
 
     useEffect(() => {
         const newGroup = route.params?.newGroup;
 
         if(!newGroup) return;
 
-        setGroups((currentGroups) => {
+        const groupWithCalendar = {
+            ...newGroup,
+            calendarId:
+                newGroup.calendarId || `group-calendar-${newGroup.id}`,
+            // calendarColor:
+            //     newGroup.calendarColor || generateRandomColor(),
+        };
 
-            if(
-                currentGroups.some(
-                    (group) => String(group.id) === String(newGroup.id)
-                )
-            ) {
-                return currentGroups;
-            }
-
-            return [...currentGroups, newGroup]
-        });
+        addGroup(groupWithCalendar);
+        addGroupCalendar(groupWithCalendar);
 
         navigation.setParams({newGroup: undefined});
-    }, [route.params?.newGroup, navigation]);
+    }, [route.params?.newGroup, 
+        navigation, 
+        addGroup, 
+        addGroupCalendar,
+    ]);
 
     return(
             <View style={styles.container}>

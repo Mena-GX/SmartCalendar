@@ -49,10 +49,10 @@ export default function HomeScreen({ navigation, route }) {
 
     // Get events for the currently selected date
     const selectedDateEvents = useMemo(() => {
-        return events
+        return visibleEvents
             .filter((event) => event.date === selectedDate)
-            .sort((a, b) => a.startTime.localeCompare(b.startTime));
-    }, [events, selectedDate]);
+            .sort((a,b) => a.startTime.localeCompare(b.startTime));
+    }, [visibleEvents, selectedDate]);
 
     // Convert visible events to Calendar Kit format.
     const timelineEvents = useMemo(() => {

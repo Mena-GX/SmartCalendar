@@ -95,6 +95,16 @@ export default function CreateGroupScreen({navigation, route}){
                     newGroup
                 },
             });
+
+            // navigation.navigate({
+            //     name: 'MainTabs',
+            //     params: {
+            //         screen: 'Groups',
+            //         params: {
+            //             newGroup
+            //         },
+            //     },
+            // });
             
         } catch (error) {
             console.error('Failed to create group:', error);

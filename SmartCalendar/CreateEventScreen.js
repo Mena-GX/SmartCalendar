@@ -256,7 +256,9 @@ export default function CreateEventScreen({ navigation, route }) {
       endTime: formatTime24(endTime),
       description: description.trim(),
       calendarId: selectedCalendar,
-      groupId: existingEvent?.groupId || null,
+      groupId: selectedCalendarData?.type === 'group'
+                ? selectedCalendarData.groupId
+                : null,
       color: selectedCalendarColor,
     };
 
@@ -569,7 +571,9 @@ export default function CreateEventScreen({ navigation, route }) {
               {calendars.map((calendar) => {
                 // Custom calendars are currently frontend-only.
                 const unavailable =
-                  !!user && calendar.id !== 'personal';
+                  !!user && 
+                  calendar.id !== 'personal' &&
+                  calendar.type !== 'group';
 
                 return (
                   <Pressable
@@ -600,7 +604,9 @@ export default function CreateEventScreen({ navigation, route }) {
                       <Text style={styles.calendarOptionSubtitle}>
                         {unavailable
                           ? 'Backend integration pending'
-                          : 'Available'}
+                          : calendar.type === 'group'
+                            ? 'Group calendar'
+                            : 'Available'}
                       </Text>
                     </View>
 

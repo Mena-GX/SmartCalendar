@@ -87,10 +87,10 @@ function RootScreens() {
               component={GroupCalendarScreen}
             />
 
-            <Stack.Screen
+            {/* <Stack.Screen
               name="GroupsScreen"
               component={GroupsScreen}
-            />
+            /> */}
 
             <Stack.Screen
               name="EditProfileScreen"
