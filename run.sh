@@ -40,12 +40,13 @@ if [ ! -f "$VENV_DIR/bin/python3" ]; then
     fi
     echo "Virtual environment not found at $VENV_DIR. Creating one..."
     python3 -m venv "$VENV_DIR"
+fi
 
-    if [ -f "$BACKEND_DIR/requirements.txt" ]; then
-        echo "Installing backend dependencies from requirements.txt..."
-        "$VENV_DIR/bin/pip" install --upgrade pip
-        "$VENV_DIR/bin/pip" install -r "$BACKEND_DIR/requirements.txt"
-    fi
+# Ensure backend dependencies are up to date before starting
+if [ -f "$BACKEND_DIR/requirements.txt" ]; then
+    echo "Updating backend dependencies from requirements.txt..."
+    "$VENV_DIR/bin/pip" install --upgrade pip
+    "$VENV_DIR/bin/pip" install -r "$BACKEND_DIR/requirements.txt"
 fi
 
 PYTHON_BIN="$VENV_DIR/bin/python3"
