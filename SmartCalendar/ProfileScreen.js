@@ -4,7 +4,7 @@ import Entypo from '@expo/vector-icons/Entypo';
 
 import { useAuth } from './AuthContext';
 
-export default function ProfileScreen(){
+export default function ProfileScreen({navigation}){
     const { user, signOut } = useAuth();
 
     const handleDeleteAccount = () => {
@@ -51,7 +51,10 @@ export default function ProfileScreen(){
 
             <View style={styles.line}/>
 
-            <Pressable style={styles.button}>
+            <Pressable
+            style={styles.button}
+            onPress={() => navigation.navigate('EditProfileScreen')}
+            >
                 <Ionicons name={'person-outline'} size={35}/>
                 <Text style={styles.buttonText}>Edit Profile</Text>
             </Pressable>
