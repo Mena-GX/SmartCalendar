@@ -8,8 +8,13 @@ If ssh link does not work use the HTTP link on your home device.
 
 The link is: git clone \[link of the https clone of SmartCalendar]
 
-To run everything simultaneously, use run.sh or run.ps1 for Linux and Windows, respectively. Instructions below are for doing it yourself.
+To run everything simultaneously, use the provided run scripts:
 
+From the project root directory in PowerShell: `.\run.bat`
+
+For Linux: `chmod +x ./run.sh && ./run.sh`
+
+The following instructions are an alternative to the above scripts.
 For the Backend, make sure python is installed, then create a virtual environment in the Backend directory: `python3 -m venv .venv`
 
 Activate your virtual environment:
