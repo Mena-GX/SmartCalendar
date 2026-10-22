@@ -11,6 +11,7 @@ export default function ProfileScreen({navigation}){
         Alert.alert(
             'Delete Account',
             'Are you sure you want to delete your account? This action cannot be undone.',
+            'All calendars, events, and other items owned by you will also be deleted',
             [
                 {
                     text: 'Cancel',
@@ -35,6 +36,22 @@ export default function ProfileScreen({navigation}){
 
     return(
         <View style={styles.container}>
+
+            <View style={styles.header}>
+                {/* <Text style={styles.headerTitle}>Profile</Text> */}
+
+                <Pressable
+                    style={styles.addFriendsButton}
+                    onPress={() =>
+                        navigation.navigate('AddFriendsScreen')
+                    }
+                    accessibilityRole='button'
+                    accessibilityLabel='Add Friends'
+                    hitSlop={8}
+                >
+                    <Ionicons name="person-add-outline" size={28} color="#2978d0"/>
+                </Pressable>
+            </View>
 
             <View style={styles.profilePicture}>
                 <Image
@@ -93,13 +110,38 @@ const styles = StyleSheet.create({
     padding: 10,
   },
 
-  title: {
-    marginTop: 20,
-    marginBottom: 10,
-    fontSize: 35,
-    fontWeight: 'bold',
-    alignSelf: 'center',
+  header: {
+    flexDirection: 'row',
+    alignContent: 'center',
+    justifyContent: 'space-between',
+    marginTop: 15,
+    paddingHorizontal: 5,
   },
+
+//   headerTitle: {
+//     fontSize: 28,
+//     fontWeight: 'bold',
+//   },
+
+  addFriendsButton: {
+    position: 'absolute',
+    right: 0,
+    width: 45,
+    height: 45,
+    borderRadius: 23,
+    backgroundColor: 23,
+    backgroundColor: '#eaf3ff',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+
+//   title: {
+//     marginTop: 20,
+//     marginBottom: 10,
+//     fontSize: 35,
+//     fontWeight: 'bold',
+//     alignSelf: 'center',
+//   },
 
   profilePicture: {
     marginTop: 80,

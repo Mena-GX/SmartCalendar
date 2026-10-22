@@ -13,9 +13,9 @@ import { EventProvider } from './EventContext';
 import { AuthProvider, useAuth } from './AuthContext';
 import SignUpScreen from './SignUpScreen';
 import GroupCalendarScreen from './GroupCalendarScreen';
-import GroupsScreen from './GroupsScreen';
 import { CalendarProvider } from './CalendarContext';
 import EditProfileScreen from './EditProfileScreen';
+import AddFriendsScreen from './AddFriendsScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -95,6 +95,11 @@ function RootScreens() {
             <Stack.Screen
               name="EditProfileScreen"
               component={EditProfileScreen}
+            />
+
+            <Stack.Screen
+              name="AddFriendsScreen"
+              component={AddFriendsScreen}
             />
 
           </Stack.Navigator>

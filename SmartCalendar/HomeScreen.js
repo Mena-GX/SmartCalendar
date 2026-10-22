@@ -171,6 +171,7 @@ export default function HomeScreen({ navigation, route }) {
                         <Pressable
                         onPress={() => setCalendarView('month')}
                         style={styles.backButton}
+                        hitSlop={8}
                         >
                             <Text style={styles.backText}>
                                 ← Back
@@ -226,6 +227,7 @@ export default function HomeScreen({ navigation, route }) {
 
                             <Pressable
                                 onPress={() => setSidebarVisible(false)}
+                                hitSlop={8}
                             >
                                 <AntDesign name='close' size={22} color='#222' />
                             </Pressable>

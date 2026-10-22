@@ -9,24 +9,6 @@ export default function GroupsScreen( {navigation, route} ){
     const {groups, addGroup, addGroupCalendar} = useCalendar();
 
     useEffect(() => {
-        console.log('GroupsScreens mounted');
-
-        return () => {
-            console.log('GroupScreen unmounted');
-        };
-    }, []);
-
-    useEffect(() => {
-        console.log(
-            'Current group cards:',
-            groups.map((group) => ({
-                id: group.id,
-                name: group.name,
-            }))
-        );
-    }, [groups]);
-
-    useEffect(() => {
         const newGroup = route.params?.newGroup;
 
         if(!newGroup) return;
