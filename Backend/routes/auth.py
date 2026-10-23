@@ -65,7 +65,8 @@ def create_account():
             "options": {
                 "data": {
                     "name": name,
-                    "username": username
+                    "username": username,
+                    "email": email,
                 }
             }
         })

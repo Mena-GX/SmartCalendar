@@ -9,9 +9,9 @@ BEGIN
     INSERT INTO public.profiles (id, username, email, name)
     VALUES (
         NEW.id,
-        NEW.raw_user_meta_data->>'username',
-        NEW.email,
-        NEW.raw_user_meta_data->>'name'
+        COALESCE(NEW.raw_user_meta_data->>'username', split_part(COALESCE(NEW.email, NEW.raw_user_meta_data->>'email', 'user'), '@', 1)),
+        COALESCE(NEW.email, NEW.raw_user_meta_data->>'email'),
+        COALESCE(NEW.raw_user_meta_data->>'name', 'New User')
     );
     INSERT INTO public.calendars (user_id, name)
     VALUES (NEW.id, 'Personal');
