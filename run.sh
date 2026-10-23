@@ -108,4 +108,4 @@ echo "Set EXPO_PUBLIC_API_URL to: $EXPO_PUBLIC_API_URL"
 # 5. Start Frontend
 echo "Starting Expo frontend..."
 cd "$FRONTEND_DIR"
-npx expo start --tunnel
+npx expo start --clear --tunnel

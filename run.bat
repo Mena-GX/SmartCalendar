@@ -95,7 +95,7 @@ echo Set EXPO_PUBLIC_API_URL to: !EXPO_PUBLIC_API_URL!
 :: 5. Start Expo Frontend
 echo Starting Expo frontend...
 cd /d "%FRONTEND_DIR%"
-call npx expo start --tunnel
+call npx expo start --clear --tunnel
 
 :cleanup
 echo.
