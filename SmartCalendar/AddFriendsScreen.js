@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View, StyleSheet, Text,TextInput, Pressable, Image, FlatList } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
+//mock users for testing only needs backend integration
 const mockUsers = [
     {
         id: 1,
@@ -44,51 +45,78 @@ const mockUsers = [
 export default function AddFriendsScreen(){
     const [searchUsername, setSearchUsername] = useState('');
     const [friends, setFriends] = useState([]);
+    const [showConfirmation, setShowConfirmation] = useState(false);
+    const [confirmationMessage, setConfirmationMessage] = useState("");
+
+    //show all matching users, even those already friended
     const filteredUsers = searchUsername.trim()
         ? mockUsers.filter((person) =>
             person.username
-        .toLowerCase()
-        .includes(searchUsername.trim().toLowerCase())
-        && !friends.includes(person.id)
-        )
+                .toLowerCase()
+                .includes(searchUsername.trim().toLowerCase())
+            )
         : [];
 
-    const addFriend = (userId) => {
-        setFriends((currentFriends) =>
-            currentFriends.includes(userId)
-                ? currentFriends
-                : [...currentFriends, userId]
-        );
+    const addFriend = (person) => {
+        //Prevent adding the same person twice
+        if(friends.includes(person.id)){
+            return;
+        }
+
+        setFriends((currentFriends) => [
+            ...currentFriends,
+            person.id,
+        ]);
+
+        //show confirmation message
+        setConfirmationMessage(`${person.name} added as a friend!`);
+        setShowConfirmation(true);
+
+        //Hide the confirmation after two seconds
+        setTimeout(() => {
+            setShowConfirmation(false);
+        }, 2000);
     };
 
-    const renderUser = ({item}) => (
-        <View style={styles.userCard}>
-            <Image
-                source={item.profilePicture}
-                style={styles.profilePicture}
-            />
+    const renderUser = ({ item }) => {
+        const isAdded = friends.includes(item.id);
 
-            <View style={styles.userInfo}>
-                <Text style={styles.name}>{item.name}</Text>
-                <Text style={styles.username}>@{item.username}</Text>
-            </View>
-
-            <Pressable
-                style={styles.addButton}
-                onPress={() => addFriend(item.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Add ${item.username} as a friend`}
-                hitSlop={8}
-            >
-                <Ionicons
-                    name="person-add-outline"
-                    size={23}
-                    color='#fff'
+        return (
+            <View style={styles.userCard}>
+                <Image
+                    source={item.profilePicture}
+                    style={styles.profilePicture}
                 />
-            </Pressable>
-        </View>
-    );
 
+                <View style={styles.userInfo}>
+                    <Text style={styles.name}>{item.name}</Text>
+                    <Text style={styles.username}>@{item.username}</Text>
+                </View>
+
+                <Pressable
+                    style={[
+                        styles.addButton,
+                        isAdded && styles.addedButton,
+                    ]}
+                    onPress={() => addFriend(item)}
+                    disabled={isAdded}
+                    accessibilityRole="button"
+                    accessibilityLabel={isAdded ? `${item.username} already added` : `Add ${item.username} as a friend`}
+                    accessobilityState={{disabled: isAdded}}
+                    hitSlop={8}
+                >
+                    <Ionicons
+                        name={
+                            isAdded ? 'checkmark' : 'person-add-outline'
+                        }
+                        size={23}
+                        color='#fff'
+                    />
+                </Pressable>
+            </View>
+        ); 
+    };
+    
     return (
         <View style={styles.container}>
             <Text style={styles.title}>Add Friends</Text>
@@ -99,7 +127,9 @@ export default function AddFriendsScreen(){
 
             <View style={styles.searchContainer}>
                 <Ionicons
-                    name='search-outline' size={22} color='#888'
+                    name='search-outline'
+                    size={22}
+                    color='#888'
                 />
 
                 <TextInput
@@ -143,9 +173,28 @@ export default function AddFriendsScreen(){
                     </Text>
                 }
             />
+
+            {showConfirmation && (
+                <View
+                    style={styles.toast}
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                >
+                    <Ionicons
+                        name='checkmark-circle'
+                        size={23}
+                        color="#fff"
+                    />
+                    <Text style={styles.toastText}>
+                        {confirmationMessage}
+                    </Text>
+                </View>
+            )}
         </View>
     );
 }
+
+
 
 const styles = StyleSheet.create({
     container: {
@@ -239,6 +288,10 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
 
+    addedButton: {
+        backgroundColor: '#2e9d63',
+    },
+
     emptyText: {
         fontSize: 15,
         color: '#888',
@@ -246,5 +299,29 @@ const styles = StyleSheet.create({
         marginTop: 35,
         paddingHorizontal: 15,
         lineHeight: 22,
+    },
+
+    toast: {
+        position: 'absolute',
+        top: 30,
+        alignSelf: 'center',
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#2e9d63',
+        paddingVertical: 13,
+        paddingHorizontal: 20,
+        borderRadius: 14,
+        elevation: 5,
+        shadowColor: '#000',
+        shadowOffset: {width: 0, height: 3},
+        shadowOpacity: .2,
+        shadowRadius: 5,
+    },
+
+    toastText: {
+        color: '#fff',
+        fontSize: 15,
+        fontWeight: '600',
+        marginLeft: 9,
     },
 })
