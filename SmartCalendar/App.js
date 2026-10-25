@@ -16,6 +16,8 @@ import GroupCalendarScreen from './GroupCalendarScreen';
 import { CalendarProvider } from './CalendarContext';
 import EditProfileScreen from './EditProfileScreen';
 import AddFriendsScreen from './AddFriendsScreen';
+import FriendsListScreen from './FriendsListScreen';
+import { FriendsProvider } from './FriendsContext';
 
 const Stack = createNativeStackNavigator();
 
@@ -56,56 +58,59 @@ function RootScreens() {
   }
 
   return (
-    <EventProvider>
-      <CalendarProvider>
-        <NavigationContainer>
+    <FriendsProvider>
+      <EventProvider>
+        <CalendarProvider>
+          <NavigationContainer>
 
-          <Stack.Navigator screenOptions={{headerShown: false}}>
+            <Stack.Navigator screenOptions={{headerShown: false}}>
 
-            <Stack.Screen
-              name="MainTabs"
-              component={TabNavigator}
-            />
+              <Stack.Screen
+                name="MainTabs"
+                component={TabNavigator}
+              />
 
-            <Stack.Screen
-              name="CreateCalendar"
-              component={CreateCalendarScreen}
-            />
+              <Stack.Screen
+                name="CreateCalendar"
+                component={CreateCalendarScreen}
+              />
 
-            <Stack.Screen
-              name="CreateEvent"
-              component={CreateEventScreen}
-            />
+              <Stack.Screen
+                name="CreateEvent"
+                component={CreateEventScreen}
+              />
 
-            <Stack.Screen
-              name="CreateGroup"
-              component={CreateGroupScreen}
-            />
+              <Stack.Screen
+                name="CreateGroup"
+                component={CreateGroupScreen}
+              />
 
-            <Stack.Screen
-              name="GroupCalendar"
-              component={GroupCalendarScreen}
-            />
+              <Stack.Screen
+                name="GroupCalendar"
+                component={GroupCalendarScreen}
+              />
 
-            {/* <Stack.Screen
-              name="GroupsScreen"
-              component={GroupsScreen}
-            /> */}
+              <Stack.Screen
+                name="EditProfileScreen"
+                component={EditProfileScreen}
+              />
 
-            <Stack.Screen
-              name="EditProfileScreen"
-              component={EditProfileScreen}
-            />
+              <Stack.Screen
+                name="AddFriendsScreen"
+                component={AddFriendsScreen}
+              />
 
-            <Stack.Screen
-              name="AddFriendsScreen"
-              component={AddFriendsScreen}
-            />
+              <Stack.Screen
+                name="FriendsListScreen"
+                component={FriendsListScreen}
+              />
 
-          </Stack.Navigator>
-        </NavigationContainer>
-      </CalendarProvider>
-    </EventProvider>
+            </Stack.Navigator>
+          </NavigationContainer>
+        </CalendarProvider>
+      </EventProvider>
+    </FriendsProvider>
+    
   );
 }
 

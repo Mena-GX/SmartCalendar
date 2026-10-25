@@ -3,9 +3,11 @@ import { Ionicons } from '@expo/vector-icons';
 import Entypo from '@expo/vector-icons/Entypo';
 
 import { useAuth } from './AuthContext';
+import { useFriends } from './FriendsContext';
 
 export default function ProfileScreen({navigation}){
     const { user, signOut } = useAuth();
+    const { friends } = useFriends();
 
     const handleDeleteAccount = () => {
         Alert.alert(
@@ -61,6 +63,31 @@ export default function ProfileScreen({navigation}){
             </View>
 
             <Text style={styles.nameText}>{user?.name}</Text>
+
+            <Pressable
+                style={styles.friendsButton}
+                onPress={() => 
+                    navigation.navigate('FriendsListScreen')
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`${friends.length} ${friends.length === 1 ? 'friend' : 'friends'}. View friends list`}
+                accessibilityHint="Opens your list of friends"
+                hitSlop={8}
+            >
+                <Ionicons
+                    name='people-outline'
+                    size={21}
+                    color="#2978d0"
+                />
+
+                <Text style={styles.friendsCount}>{friends.length}</Text>
+
+                <Text style={styles.friendsLabel}>
+                    {friends.length === 1 ? 'Friend' : 'Friends'}
+                </Text>
+
+                <Ionicons name="chevron-forward" size={17} color="#888"/>
+            </Pressable>
 
             <Text style={styles.detailText}>Username: @{user?.username}</Text>
 
@@ -118,11 +145,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
   },
 
-//   headerTitle: {
-//     fontSize: 28,
-//     fontWeight: 'bold',
-//   },
-
   addFriendsButton: {
     position: 'absolute',
     right: 0,
@@ -134,14 +156,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-
-//   title: {
-//     marginTop: 20,
-//     marginBottom: 10,
-//     fontSize: 35,
-//     fontWeight: 'bold',
-//     alignSelf: 'center',
-//   },
 
   profilePicture: {
     marginTop: 80,
@@ -168,7 +182,7 @@ const styles = StyleSheet.create({
     button: {
         margin: 10,
         width: '100%',
-        height: 70,
+        height: 50,
         alignItems: 'center',
         flexDirection: 'row',
     },
@@ -179,10 +193,9 @@ const styles = StyleSheet.create({
     },
 
     deleteButton: {
-        //padding: 10,
         margin: 10,
         width: '100%',
-        height: 70,
+        height: 50,
         alignItems: 'center',
         flexDirection: 'row'
     },
@@ -208,4 +221,27 @@ const styles = StyleSheet.create({
         marginBottom: 15,
     },
 
+    friendsButton: {
+        alignSelf: 'center',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#eaf3ff',
+        borderRadius: 20,
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        marginBottom: 15,
+        gap: 7,
+    },
+
+    friendsCount: {
+        fontSize: 16,
+        fontWeight: '700',
+        color: '#2978d0',
+    },
+
+    friendsLabel: {
+        fontSize: 16,
+        color: '#2987d0',
+    }
 });

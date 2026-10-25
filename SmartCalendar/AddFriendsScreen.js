@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { View, StyleSheet, Text,TextInput, Pressable, Image, FlatList } from "react-native";
+import { View, StyleSheet, Text, TextInput, Pressable, Image, FlatList } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useFriends } from "./FriendsContext";
 
 //mock users for testing only needs backend integration
 const mockUsers = [
@@ -44,7 +45,7 @@ const mockUsers = [
 
 export default function AddFriendsScreen(){
     const [searchUsername, setSearchUsername] = useState('');
-    const [friends, setFriends] = useState([]);
+    const { friends, addFriend } = useFriends();
     const [showConfirmation, setShowConfirmation] = useState(false);
     const [confirmationMessage, setConfirmationMessage] = useState("");
 
@@ -57,29 +58,29 @@ export default function AddFriendsScreen(){
             )
         : [];
 
-    const addFriend = (person) => {
-        //Prevent adding the same person twice
-        if(friends.includes(person.id)){
+    const handleAddFriend = (person) => {
+        const alreadyFriends = friends.some(
+            (friend) => friend.id === person.id
+        );
+
+        if(alreadyFriends){
             return;
         }
 
-        setFriends((currentFriends) => [
-            ...currentFriends,
-            person.id,
-        ]);
+        addFriend(person);
 
-        //show confirmation message
         setConfirmationMessage(`${person.name} added as a friend!`);
         setShowConfirmation(true);
 
-        //Hide the confirmation after two seconds
         setTimeout(() => {
             setShowConfirmation(false);
         }, 2000);
     };
 
     const renderUser = ({ item }) => {
-        const isAdded = friends.includes(item.id);
+        const isAdded = friends.some(
+            (friend) => friend.id === item.id
+        );
 
         return (
             <View style={styles.userCard}>
@@ -98,11 +99,11 @@ export default function AddFriendsScreen(){
                         styles.addButton,
                         isAdded && styles.addedButton,
                     ]}
-                    onPress={() => addFriend(item)}
+                    onPress={() => handleAddFriend(item)}
                     disabled={isAdded}
                     accessibilityRole="button"
                     accessibilityLabel={isAdded ? `${item.username} already added` : `Add ${item.username} as a friend`}
-                    accessobilityState={{disabled: isAdded}}
+                    accessobilityState={{ disabled: isAdded }}
                     hitSlop={8}
                 >
                     <Ionicons
@@ -324,4 +325,4 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         marginLeft: 9,
     },
-})
+});
