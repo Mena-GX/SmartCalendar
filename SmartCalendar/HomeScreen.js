@@ -25,7 +25,15 @@ export default function HomeScreen({ navigation, route }) {
 
     const [sidebarVisible, setSidebarVisible] = useState(false);
 
-    const { calendars, selectedCalendarIds, toggleCalendar } = useCalendar();
+    const { calendars, selectedCalendarIds, toggleCalendar, deleteCalendars } = useCalendar();
+
+    const [editMode, setEditMode] = useState(false);
+    const [calendarsToDelete, setCalendarsToDelete] = useState([]);
+
+    const personalCalendars = calendars.filter(
+        (calendar) => calendar.type === 'personal'
+    );
+
     // Only show events from selected calendars.
     const visibleEvents = useMemo(() => {
         return events.filter((event) =>
@@ -96,6 +104,71 @@ export default function HomeScreen({ navigation, route }) {
         month: 'long',
         year: 'numeric',
     });
+
+    const closeSidebar = () => {
+        setSidebarVisible(false);
+        setEditMode(false);
+        setCalendarsToDelete([]);
+    };
+
+    const toggleCalendarForDeletion = (calendarId) => {
+        setCalendarsToDelete((previous) =>
+            previous.includes(String(calendarId))
+            ? previous.filter((id) => id !== String(calendarId))
+            : [...previous, String(calendarId)]
+        );
+    };
+
+    const confirmDeleteCalendars = () => {
+        if(calendarsToDelete.length === 0) {
+            Alert.alert(
+                'No Calendars Selected',
+                'Please select at least one personal calendar to delete.'
+            );
+            return;
+        }
+
+        const selectedCalendars = personalCalendars.filter(
+            (calendar) =>
+                calendarsToDelete.includes(String(calendar.id))
+        );
+
+        if(selectedCalendars.length === 0){
+            Alert.alert(
+                'No Calendars Selected',
+                'Only personal calendars can be deleted.'
+            );
+            return;
+        }
+
+        const calendarNames = selectedCalendars
+            .map((calendar) => calendar.name)
+            .join(', ');
+
+        Alert.alert(
+            'Delete Calendars?',
+            `Are you sure you want to delete ${selectedCalendars.length} calendar(s): ${calendarNames}? This cannot be undone.`,
+            [
+                {
+                    text: 'Cancel',
+                    style: 'cancel',
+                    onPress: closeSidebar,
+                },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: () => {
+                        deleteCalendars(
+                            selectedCalendars.map(
+                                (calendar) => calendar.id
+                            )
+                        );
+                        closeSidebar();
+                    },
+                },
+            ]
+        );
+    };
 
     return(
         <View style={styles.container}>
@@ -211,46 +284,124 @@ export default function HomeScreen({ navigation, route }) {
                 visible={sidebarVisible}
                 transparent
                 animationType='fade'
-                onRequestClose={() => setSidebarVisible(false)}
+                onRequestClose={closeSidebar}
             >
                 <View style={styles.sidebarOverlay}>
                     <Pressable
                         style={styles.sidebarBackdrop}
-                        onPress={() => setSidebarVisible(false)}
+                        onPress={closeSidebar}
                     />
 
                     <View style={styles.sidebar}>
                         <View style={styles.sidebarHeader}>
                             <Text style={styles.sidebarTitle}>
-                                Calendars
+                                {editMode ? 'Edit Calendars' : 'Calendars'}
                             </Text>
+                            
+                            <View style={styles.sidebarHeaderActions}>
+                                {editMode && (
+                                    <Pressable
+                                        onPress={confirmDeleteCalendars}
+                                        hitSlop={8}
+                                        style={styles.sidebarActionButton}
+                                        accessibilityLabel="Delete selected calendars"
+                                    >
+                                        <AntDesign
+                                            name='delete'
+                                            size={21}
+                                            color="#dc2626"
+                                        />
+                                    </Pressable>
+                                )}
 
-                            <Pressable
-                                onPress={() => setSidebarVisible(false)}
+                                <Pressable
+                                    onPress={() => {
+                                        if(editMode){
+                                            setEditMode(false);
+                                            setCalendarsToDelete([]);
+                                        } else{
+                                            setEditMode(true)
+                                            setCalendarsToDelete([]);
+                                        }
+                                    }}
+                                    hitSlop={8}
+                                    style={styles.sidebarActionButton}
+                                    accessibilityLabel={
+                                        editMode
+                                            ? 'Finish editing calendars'
+                                            : 'Edit caledars'
+                                    }
+                                >
+                                    <AntDesign
+                                        name={editMode ? 'check' : 'edit'}
+                                        size={21}
+                                        color="#4f46e5"
+                                    />
+                                </Pressable>
+
+                                <Pressable
+                                onPress={closeSidebar}
                                 hitSlop={8}
-                            >
-                                <AntDesign name='close' size={22} color='#222' />
-                            </Pressable>
+                                style={styles.sidebarActionButton}
+                                accessibilityLabel="Close calendar sidebar"
+                                >
+                                    <AntDesign 
+                                    name='close' 
+                                    size={22} 
+                                    color='#222'
+                                    />
+                                </Pressable>
+                            </View>
                         </View>
 
                         <ScrollView>
                             {calendars.map((calendar) => {
-                                const isSelected = selectedCalendarIds.includes(calendar.id);
+                                const isPersonal = calendar.type === 'personal';
+                                const isSelected = editMode ? calendarsToDelete.includes(String(calendar.id))
+                                    : selectedCalendarIds.some((id) => String(id) === String(calendar.id));
+                                // const isSelected = selectedCalendarIds.includes(calendar.id);
 
                                 return(
                                     <Pressable
                                         key={calendar.id}
-                                        style={styles.calendarRow}
-                                        onPress={() => toggleCalendar(calendar.id)}
+                                        style={[styles.calendarRow, editMode && !isPersonal && styles.disabledCalendarRow,]}
+                                        onPress={() => {
+                                            if (editMode) {
+                                                if(isPersonal) {
+                                                    toggleCalendarForDeletion(calendar.id);
+                                                }
+                                            } else {
+                                                toggleCalendar(calendar.id);
+                                            }
+                                        }}
+                                        disabled={editMode && !isPersonal}
                                     >
                                         <AntDesign
-                                            name={isSelected ? 'check-square' : 'border'}
+                                            name={
+                                                editMode 
+                                                    ? isSelected
+                                                        ? 'check-square'
+                                                        : 'border'
+                                                    : isSelected
+                                                        ? 'check-square'
+                                                        : 'border'
+                                            }
                                             size={20}
-                                            color={isSelected ? '#4f46e5' : '#9ca3af'}
+                                            color={
+                                                editMode && !isPersonal
+                                                    ? '#d1d5db'
+                                                    : isSelected
+                                                        ? '#4f46e5'
+                                                        : '#9ca3af'
+                                            }
                                         />
 
                                         <Text
-                                            style={styles.calendarName}
+                                            style={[
+                                                styles.calendarName,
+                                                editMode &&
+                                                    !isPersonal && styles.disabledCalendarName,
+                                            ]}
                                             numberOfLines={1}
                                         >
                                             {calendar.name}
@@ -266,6 +417,27 @@ export default function HomeScreen({ navigation, route }) {
                                 );
                             })}
                         </ScrollView>
+
+                        {editMode && (
+                            <View style={styles.sidebarFooter}>
+                                <Text style={styles.selectionCount}>
+                                    {calendarsToDelete.length} selected
+                                </Text>
+
+                                <Pressable
+                                    onPress={confirmDeleteCalendars}
+                                    style={styles.deleteButton}
+                                >
+                                    <AntDesign
+                                        name="delete"
+                                        size={17}
+                                        color="#fff"
+                                    />
+
+                                    <Text style={styles.deleteButtonText}>Delete selected</Text>
+                                </Pressable>
+                            </View>
+                        )}
                     </View>
                 </View>
             </Modal>
@@ -521,5 +693,63 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     color: '#222222',
+  },
+
+  sidebarHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+
+  sidebarActionButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 24,
+    maxWidth: 30,
+  },
+
+  editHint: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: '#6b7280',
+    marginBottom: 10,
+  },
+
+  disabledCalendarRow: {
+    opacity: .55,
+  },
+
+  disabledCalendarName: {
+    color: '#9ca3af',
+  },
+
+  sidebarFooter: {
+    borderTopWidth: 1,
+    borderTopColor: '#e5e7eb',
+    paddingTop: 14,
+    marginTop: 88,
+    gap: 12,
+  },
+
+  selectionCount: {
+    fontSize: 13,
+    color: '#6b7280',
+  },
+
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#dc2626',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+  },
+
+  deleteButtonText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

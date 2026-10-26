@@ -36,6 +36,7 @@ export default function CreateCalendarScreen({navigation, route}){
             id: `calendar-${Date.now()}`,
             name: trimmedName,
             color: selectedColor,
+            type: 'personal',
         });
 
         navigation.goBack();

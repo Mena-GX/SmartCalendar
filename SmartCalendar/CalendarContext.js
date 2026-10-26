@@ -118,6 +118,24 @@ export function CalendarProvider({children}){
         );
     };
 
+    const deleteCalendars = (calendarIds) => {
+        const idsToDelete = new Set(calendarIds.map(String));
+
+        setCalendars((previous) =>
+            previous.filter(
+                (calendar) => 
+                    !(
+                        idsToDelete.has(String(calendar.id)) &&
+                        calendar.type === 'personal'
+                    )
+            )
+        );
+
+        setSelectedCalendarIds((previous) =>
+            previous.filter((id) => !idsToDelete.has(String(id)))
+        );
+    };
+
     return (
         <CalendarContext.Provider
             value={{
@@ -127,7 +145,8 @@ export function CalendarProvider({children}){
                 addGroup,
                 addGroupCalendar, 
                 selectedCalendarIds, 
-                toggleCalendar}}
+                toggleCalendar,
+                deleteCalendars}}
         >
             {children}
         </CalendarContext.Provider>
