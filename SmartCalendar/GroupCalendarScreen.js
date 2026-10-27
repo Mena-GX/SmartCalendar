@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Pressable, ScrollView, Alert } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView, Alert, Modal } from 'react-native';
 import React, { useMemo, useState} from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -17,7 +17,34 @@ export default function GroupCalendarScreen({navigation, route}){
      const { events, deleteEvent } = useEvents();
 
         // Get all calendars, including calendars created for groups.
-        const { calendars, addGroupMember } = useCalendar();
+        const {
+            calendars,
+            groups,
+            addGroupMember,
+            shareCalendarWithGroup,
+        } = useCalendar();
+
+        // Show or hide the Import Calendar popup
+        const [showImportModal, setShowImportModal] = useState(false);
+
+        // Show or hide the calendar filter menu
+        const [showCalendarFilters, setShowCalendarFilters] = useState(false);
+
+        // Track calendars temporarily hidden from this group view
+        const [hiddenSharedCalendarIds, setHiddenSharedCalendarIds] = useState([]);
+
+        // Find the current group
+        const currentGroup = groups.find(
+            (group) => String(group.id) === String(groupId)
+        );
+
+        // Find personal calendars
+        const personalCalendars = calendars.filter(
+            (calendar) => calendar.type === 'personal'
+        );
+
+        // Find calendars already shared with this group
+        const sharedCalendars = currentGroup?.sharedCalendars || [];
 
         // Find the calendar that belongs to the selected group.
         const groupCalendar = calendars.find(
@@ -27,16 +54,33 @@ export default function GroupCalendarScreen({navigation, route}){
         );
 
         // Only display events associated with this group.
-        // For now, this includes the group's own calendar.
-        // Later, we'll also include personal calendars shared into the group.
+        // Show group events and events from imported personal calendars
         const groupEvents = useMemo(() => {
             if (!groupCalendar) return [];
 
-            return events.filter(
-                (event) =>
-                    String(event.calendarId) === String(groupCalendar.id)
+            // Get the IDs of calendars shared with this group
+            const sharedCalendarIds = new Set(
+                sharedCalendars.map((item) => String(item.calendarId))
             );
-        }, [events, groupCalendar?.id]);
+
+            return events.filter((event) => {
+                const eventCalendarId = String(event.calendarId);
+
+                // Events created directly in this group
+                const belongsToGroup =
+                    eventCalendarId === String(groupCalendar.id);
+
+                // Events from calendars imported into this group
+                const isSharedEvent =
+                    sharedCalendarIds.has(eventCalendarId);
+
+                // Check whether the imported calendar is hidden
+                const isHidden =
+                    hiddenSharedCalendarIds.includes(eventCalendarId);
+
+                return belongsToGroup || (isSharedEvent && !isHidden);
+            });
+        }, [events, groupCalendar?.id, sharedCalendars, hiddenSharedCalendarIds]);
 
         //month = calendar view
         //day = day view with timeline
@@ -49,6 +93,14 @@ export default function GroupCalendarScreen({navigation, route}){
         const selectedEvent = groupEvents.find(
             (event) => String(event.id) === selectedEventId
         );
+        // Check whether the selected event is shared as View Only
+        const isViewOnlySharedEvent =
+            selectedEvent &&
+            sharedCalendars.some(
+                (item) =>
+                    String(item.calendarId) === String(selectedEvent.calendarId) &&
+                    item.permission === 'view'
+            );
     
         const [currentMonth, setCurrentMonth] = useState(new Date());
     
@@ -68,19 +120,32 @@ export default function GroupCalendarScreen({navigation, route}){
     
     
         // Convert stored events to Calendar Kit event format
+        // Display imported events using their owner's member color
         const timelineEvents = useMemo(() => {
-        return groupEvents.map((event) => ({
-            id: String(event.id),
-            title: event.title,
-            start: {
-                dateTime: `${event.date}T${event.startTime}:00`,
-            },
-            end: {
-                dateTime: `${event.date}T${event.endTime}:00`,
-            },
-            color: groupCalendar?.color || '#808080',
-        }));
-    }, [groupEvents, groupCalendar?.color]);
+            return groupEvents.map((event) => {
+                // Check whether the event belongs directly to this group
+                const isGroupEvent =
+                    String(event.calendarId) === String(groupCalendar?.id);
+
+                // For now, imported personal calendars belong to the group creator
+                const creatorColor =
+                    currentGroup?.members?.[0]?.color || '#808080';
+
+                return {
+                    id: String(event.id),
+                    title: event.title,
+                    start: {
+                        dateTime: `${event.date}T${event.startTime}:00`,
+                    },
+                    end: {
+                        dateTime: `${event.date}T${event.endTime}:00`,
+                    },
+                    color: isGroupEvent
+                        ? groupCalendar?.color || '#808080'
+                        : creatorColor,
+                };
+            });
+        }, [groupEvents, groupCalendar?.id, groupCalendar?.color, currentGroup?.members]);
     
         const formattedDate = selectedDate
         ? new Date(selectedDate + 'T00:00:00')
@@ -163,6 +228,22 @@ export default function GroupCalendarScreen({navigation, route}){
                 </Pressable>
             )}
 
+            {/* Import Calendar button */}
+            <Pressable
+                style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    padding: 12,
+                    gap: 8,
+                }}
+                onPress={() => setShowImportModal(true)}
+            >
+                <Ionicons name="calendar-outline" size={20} color="#4F46E5" />
+                <Text style={{ color: '#4F46E5', fontWeight: '600' }}>
+                    Import Calendar
+                </Text>
+            </Pressable>
+
             {calendarView === 'month' ? (
             <View style={styles.calendar}>
 
@@ -174,12 +255,70 @@ export default function GroupCalendarScreen({navigation, route}){
                     <Pressable
                         style={styles.menuButton}
                         onPress={() => {
-                            //open sideBar here
+                            setShowCalendarFilters(!showCalendarFilters);
                         }}
                     >
                         <AntDesign name="menu" size={24} color="black" style={styles.menuIcon}/>
                     </Pressable>
                 </View>
+                {/* Shared calendar visibility filters */}
+                {showCalendarFilters && (
+                    <View style={{
+                        padding: 15,
+                        borderBottomWidth: 1,
+                        borderBottomColor: '#e5e7eb',
+                    }}>
+                        <Text style={{ fontSize: 16, fontWeight: 'bold', marginBottom: 12 }}>
+                            Shared Calendars
+                        </Text>
+
+                        {sharedCalendars.length === 0 && (
+                            <Text style={{ color: '#888' }}>
+                                No shared calendars yet.
+                            </Text>
+                        )}
+
+                        {sharedCalendars.map((share) => {
+                            const calendar = calendars.find(
+                                (item) => String(item.id) === String(share.calendarId)
+                            );
+
+                            if (!calendar) return null;
+
+                            const calendarId = String(share.calendarId);
+                            const isHidden = hiddenSharedCalendarIds.includes(calendarId);
+
+                            return (
+                                <Pressable
+                                    key={calendarId}
+                                    style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        paddingVertical: 8,
+                                        gap: 10,
+                                    }}
+                                    onPress={() => {
+                                        setHiddenSharedCalendarIds((previous) =>
+                                            previous.includes(calendarId)
+                                                ? previous.filter((id) => id !== calendarId)
+                                                : [...previous, calendarId]
+                                        );
+                                    }}
+                                >
+                                    <Ionicons
+                                        name={isHidden ? 'square-outline' : 'checkbox'}
+                                        size={24}
+                                        color="#4F46E5"
+                                    />
+
+                                    <Text style={{ fontSize: 15 }}>
+                                        {calendar.name}
+                                    </Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+                )}
 
                 <Calendar
                     markedDates={markedDates}
@@ -271,11 +410,132 @@ export default function GroupCalendarScreen({navigation, route}){
                 </View>
             )}
             
+            {/* Import Calendar popup */}
+            <Modal
+                visible={showImportModal}
+                transparent={true}
+                animationType="slide"
+                onRequestClose={() => setShowImportModal(false)}
+            >
+                <View style={{
+                    flex: 1,
+                    backgroundColor: 'rgba(0,0,0,0.4)',
+                    justifyContent: 'center',
+                    padding: 20,
+                }}>
+                    <View style={{
+                        backgroundColor: 'white',
+                        borderRadius: 16,
+                        padding: 20,
+                        maxHeight: '80%',
+                    }}>
+
+                        {/* Popup header */}
+                        <View style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                        }}>
+                            <Text style={{ fontSize: 22, fontWeight: 'bold' }}>
+                                Import Calendar
+                            </Text>
+
+                            <Pressable onPress={() => setShowImportModal(false)}>
+                                <Ionicons name="close" size={24} color="#333" />
+                            </Pressable>
+                        </View>
+
+                        <Text style={{ marginVertical: 15, color: '#666' }}>
+                            Choose a calendar to share with {groupName}.
+                        </Text>
+
+                        <ScrollView>
+                            {personalCalendars.map((calendar) => {
+                                const existingShare = sharedCalendars.find(
+                                    (item) =>
+                                        String(item.calendarId) === String(calendar.id)
+                                );
+
+                                return (
+                                    <View
+                                        key={String(calendar.id)}
+                                        style={{
+                                            paddingVertical: 15,
+                                            borderBottomWidth: 1,
+                                            borderBottomColor: '#eee',
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 17, fontWeight: '600' }}>
+                                            {calendar.name}
+                                        </Text>
+
+                                        <Text style={{ color: '#666', marginTop: 5 }}>
+                                            {existingShare
+                                                ? `Shared - ${existingShare.permission === 'edit' ? 'Can Edit' : 'View Only'}`
+                                                : 'Not shared'}
+                                        </Text>
+
+                                        <View style={{
+                                            flexDirection: 'row',
+                                            gap: 10,
+                                            marginTop: 12,
+                                        }}>
+                                            {['view', 'edit'].map((permission) => (
+                                                <Pressable
+                                                    key={permission}
+                                                    onPress={() =>
+                                                        shareCalendarWithGroup(
+                                                            groupId,
+                                                            calendar.id,
+                                                            permission
+                                                        )
+                                                    }
+                                                    style={{
+                                                        padding: 10,
+                                                        borderRadius: 8,
+                                                        borderWidth: 1,
+                                                        borderColor:
+                                                            existingShare?.permission === permission
+                                                                ? '#4F46E5'
+                                                                : '#ddd',
+                                                        backgroundColor:
+                                                            existingShare?.permission === permission
+                                                                ? '#EEF2FF'
+                                                                : 'white',
+                                                    }}
+                                                >
+                                                    <Text>
+                                                        {permission === 'view'
+                                                            ? 'View Only'
+                                                            : 'Can Edit'}
+                                                    </Text>
+                                                </Pressable>
+                                            ))}
+                                        </View>
+                                    </View>
+                                );
+                            })}
+                        </ScrollView>
+
+                        <Text style={{ marginTop: 15, color: '#888', fontSize: 12 }}>
+                            Permissions are currently a local preview.
+                        </Text>
+                    </View>
+                </View>
+            </Modal>
+
             <EventDetailsScreen
                 visible={selectedEventId !== null}
                 event={selectedEvent}
                 onClose={() => setSelectedEventId(null)}
                 onEdit={() => {
+                    if (isViewOnlySharedEvent) {
+                    Alert.alert(
+                        'View Only',
+                        'You cannot edit this event from the group calendar.'
+                    );
+                    return;
+                }
                     const eventToEdit = selectedEvent;
                     setSelectedEventId(null);
 
@@ -288,7 +548,13 @@ export default function GroupCalendarScreen({navigation, route}){
                 }}
                 onDelete={() => {
                     if (!selectedEvent) return;
-
+                    if (isViewOnlySharedEvent) {
+                        Alert.alert(
+                            'View Only',
+                            'You cannot delete this event from the group calendar.'
+                        );
+                        return;
+                    }
                     const eventToDelete = selectedEvent;
 
                     Alert.alert(

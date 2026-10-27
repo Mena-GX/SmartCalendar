@@ -228,6 +228,57 @@ const addGroup = (group) => {
         );
     };
 
+    // Share a personal calendar with a group
+    const shareCalendarWithGroup = (groupId, calendarId, permission = 'view') => {
+        // Only allow valid permissions
+        if (permission !== 'view' && permission !== 'edit') {
+            return;
+        }
+
+        // Make sure this is a personal calendar
+        const calendar = calendars.find(
+            (item) =>
+                String(item.id) === String(calendarId) &&
+                item.type === 'personal'
+        );
+
+        if (!calendar) {
+            console.warn('Personal calendar not found.');
+            return;
+        }
+
+        setGroups((previous) =>
+            previous.map((group) => {
+                if (String(group.id) !== String(groupId)) {
+                    return group;
+                }
+
+                const sharedCalendars = group.sharedCalendars || [];
+
+                const existingShare = sharedCalendars.some(
+                    (item) =>
+                        String(item.calendarId) === String(calendarId)
+                );
+
+                const updatedShare = {
+                    calendarId: String(calendarId),
+                    permission,
+                };
+
+                return {
+                    ...group,
+                    sharedCalendars: existingShare
+                        ? sharedCalendars.map((item) =>
+                            String(item.calendarId) === String(calendarId)
+                                ? { ...item, permission }
+                                : item
+                        )
+                        : [...sharedCalendars, updatedShare],
+                };
+            })
+        );
+    };
+
     const addGroupCalendar = (group) => {
         if (!group?.id) {
             console.warn('Cannot create a group calendar without a group ID.');
@@ -315,6 +366,7 @@ const addGroup = (group) => {
                 groups,
                 addGroup,
                 addGroupMember,
+                shareCalendarWithGroup,
                 addGroupCalendar,
                 selectedCalendarIds, 
                 toggleCalendar,
