@@ -101,15 +101,33 @@ export default function GroupsScreen( {navigation, route} ){
                                         {item.name}
                                         </Text>
 
-                                        {/* Member profile photos */}
+                                        {/* Display each member's assigned group color */}
                                         <View style={styles.membersContainer}>
-                                        {item.members.slice(0, 5).map((member) => (
-                                            <Image
-                                            key={member.id}
-                                            source={{ uri: member.avatar }}
-                                            style={styles.memberAvatar}
-                                            />
-                                        ))}
+                                            {(item.members || []).slice(0, 5).map((member) => (
+                                                <View
+                                                    key={String(member.id)}
+                                                    style={[
+                                                        styles.memberAvatar,
+                                                        {
+                                                            backgroundColor: member.color || '#808080',
+                                                            alignItems: 'center',
+                                                            justifyContent: 'center',
+                                                        },
+                                                    ]}
+                                                >
+                                                    <Text
+                                                        style={{
+                                                            color: '#FFFFFF',
+                                                            fontWeight: '700',
+                                                            fontSize: 12,
+                                                        }}
+                                                    >
+                                                        {(member.name || member.username || '?')
+                                                            .charAt(0)
+                                                            .toUpperCase()}
+                                                    </Text>
+                                                </View>
+                                            ))}
                                         </View>
                                     </View>
 

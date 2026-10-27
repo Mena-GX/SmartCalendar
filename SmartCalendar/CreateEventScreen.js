@@ -540,18 +540,28 @@ export default function CreateEventScreen({ navigation, route }) {
           style={styles.selectorButton}
           onPress={() => setShowCalendarOptions(!showCalendarOptions)}
         >
+          
           <View style={styles.calendarOptionRow}>
-            <View
-              style={[
-                styles.calendarColorDot,
-                { backgroundColor: selectedCalendarColor },
-              ]}
-            />
+          <View
+            style={[
+              styles.calendarColorDot,
+              { backgroundColor: selectedCalendarColor },
+            ]}
+          />
 
-            <Text style={styles.selectorText}>
-              {selectedCalendarName}
-            </Text>
-          </View>
+          {/* Show people icon when a group calendar is selected */}
+          {selectedCalendarData?.type === 'group' && (
+            <Ionicons
+              name="people-outline"
+              size={18}
+              color="#4F46E5"
+            />
+          )}
+
+          <Text style={styles.selectorText}>
+            {selectedCalendarName}
+          </Text>
+        </View>
 
           <Ionicons
             name={showCalendarOptions ? 'chevron-up' : 'chevron-down'}
@@ -595,6 +605,15 @@ export default function CreateEventScreen({ navigation, route }) {
                         { backgroundColor: calendar.color },
                       ]}
                     />
+
+                    {/* Show group icon next to group calendar names */}
+                    {calendar.type === 'group' && (
+                      <Ionicons
+                        name="people-outline"
+                        size={18}
+                        color="#4F46E5"
+                      />
+                    )}
 
                     <View style={styles.calendarOptionText}>
                       <Text style={styles.calendarOptionTitle}>

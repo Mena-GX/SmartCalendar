@@ -1,4 +1,16 @@
-import React, {createContext, useContext, useState} from 'react';
+import React, {
+    createContext,
+    useContext,
+    useState,
+    useEffect,
+    useRef,
+} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAuth } from './AuthContext';
+
+const CalendarContext = createContext(null);
+// Local storage for development and guest-mode calendars
+const STORAGE_KEY = '@SmartCalendar:localData:v1';
 
 const generateRandomColor = () => {
     return(
@@ -9,9 +21,58 @@ const generateRandomColor = () => {
     );
 };
 
-const CalendarContext = createContext(null);
+// Colors assigned to members when they join a group
+const MEMBER_COLORS = [
+    '#8B5CF6', // Purple
+    '#F97316', // Orange
+    '#10B981', // Green
+    '#3B82F6', // Blue
+    '#EC4899', // Pink
+    '#EAB308', // Yellow
+    '#14B8A6', // Teal
+    '#EF4444', // Red
+];
+
+// Give each new member a color within their group
+const addMemberWithColor = (members, member) => {
+    const memberId = member?.id ?? member?.user_id;
+
+    if (memberId == null) return members;
+
+    // Don't add someone twice or change their existing color
+    const exists = members.some(
+        (existing) =>
+            String(existing.id ?? existing.user_id) === String(memberId)
+    );
+
+    if (exists) return members;
+
+    // Try not to repeat colors within the same group
+    const availableColors = MEMBER_COLORS.filter(
+        (color) => !members.some((existing) => existing.color === color)
+    );
+
+    const choices = availableColors.length > 0
+        ? availableColors
+        : MEMBER_COLORS;
+
+    const randomColor =
+        choices[Math.floor(Math.random() * choices.length)];
+
+    return [
+        ...members,
+        {
+            ...member,
+            id: String(memberId),
+            color: member.color || randomColor,
+        },
+    ];
+};
+
+
 
 export function CalendarProvider({children}){
+    const { user } = useAuth();
     //temp list to get the UI working
     const [calendars, setCalendars] = useState([
         {
@@ -27,6 +88,70 @@ export function CalendarProvider({children}){
 
     //personal is selected by default
     const [selectedCalendarIds, setSelectedCalendarIds] = useState(['personal']);
+
+    // Track when saved data is finished loading
+    const [loaded, setLoaded] = useState(false);
+
+    // Keep storage writes in order
+    const saveQueue = useRef(Promise.resolve());
+
+    // Restore saved calendars, groups, and member colors
+    useEffect(() => {
+        let active = true;
+
+        const loadData = async () => {
+            try {
+                const saved = await AsyncStorage.getItem(STORAGE_KEY);
+
+                if (saved && active) {
+                    const data = JSON.parse(saved);
+
+                    if (Array.isArray(data.calendars)) {
+                        setCalendars(data.calendars);
+                    }
+
+                    if (Array.isArray(data.groups)) {
+                        setGroups(data.groups);
+                    }
+
+                    if (Array.isArray(data.selectedCalendarIds)) {
+                        setSelectedCalendarIds(data.selectedCalendarIds);
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading calendar data:', error);
+            } finally {
+                if (active) {
+                    setLoaded(true);
+                }
+            }
+        };
+
+        loadData();
+
+        return () => {
+            active = false;
+        };
+    }, []);
+
+    // Save changes whenever calendars or groups change
+    useEffect(() => {
+        if (!loaded) return;
+
+        const data = JSON.stringify({
+            calendars,
+            groups,
+            selectedCalendarIds,
+        });
+
+        saveQueue.current = saveQueue.current
+            .catch(() => {})
+            .then(() => AsyncStorage.setItem(STORAGE_KEY, data))
+            .catch((error) => {
+                console.error('Error saving calendar data:', error);
+            });
+
+    }, [calendars, groups, selectedCalendarIds, loaded]);
 
     const addCalendar = (calendar) => {
         setCalendars((previous) => {
@@ -44,22 +169,114 @@ export function CalendarProvider({children}){
         );
     };
 
-    const addGroup = (group) => {
-        setGroups((previous) => {
-            const exists = previous.some(
-                (item) => String(item.id) === String(group.id)
-            );
+   // Create a group and assign a random color to its creator
+const addGroup = (group) => {
+    const creator = {
+        id: String(
+            group.owner_id ?? user?.id ?? user?.user_id ?? 'guest-owner'
+        ),
+        name: user?.name || user?.username || 'You',
+    };
 
-            if (exists) {
-                return previous.map((item) =>
-                    String(item.id) === String(group.id)
-                        ? { ...item, ...group }
-                        : item
+    setGroups((previous) => {
+        // Check if group already exists
+        const existing = previous.find(
+            (item) => String(item.id) === String(group.id)
+        );
+
+        // Don't recreate existing groups or change member colors
+        if (existing) {
+            return previous;
+        }
+
+        // Assign colors to initial members
+        let members = (group.members || []).reduce(
+            addMemberWithColor,
+            []
+        );
+
+        // Add the creator and assign their color
+        members = addMemberWithColor(members, creator);
+
+        return [
+            ...previous,
+            {
+                ...group,
+                members,
+            },
+        ];
+    });
+};
+
+    // Add a new member and assign a random color
+    const addGroupMember = (groupId, member) => {
+        setGroups((previous) =>
+            previous.map((group) => {
+                // Only update the selected group
+                if (String(group.id) !== String(groupId)) {
+                    return group;
+                }
+
+                return {
+                    ...group,
+                    members: addMemberWithColor(
+                        group.members || [],
+                        member
+                    ),
+                };
+            })
+        );
+    };
+
+    // Share a personal calendar with a group
+    const shareCalendarWithGroup = (groupId, calendarId, permission = 'view') => {
+        // Only allow valid permissions
+        if (permission !== 'view' && permission !== 'edit') {
+            return;
+        }
+
+        // Make sure this is a personal calendar
+        const calendar = calendars.find(
+            (item) =>
+                String(item.id) === String(calendarId) &&
+                item.type === 'personal'
+        );
+
+        if (!calendar) {
+            console.warn('Personal calendar not found.');
+            return;
+        }
+
+        setGroups((previous) =>
+            previous.map((group) => {
+                if (String(group.id) !== String(groupId)) {
+                    return group;
+                }
+
+                const sharedCalendars = group.sharedCalendars || [];
+
+                const existingShare = sharedCalendars.some(
+                    (item) =>
+                        String(item.calendarId) === String(calendarId)
                 );
-            }
 
-            return [...previous, group];
-        });
+                const updatedShare = {
+                    calendarId: String(calendarId),
+                    permission,
+                };
+
+                return {
+                    ...group,
+                    sharedCalendars: existingShare
+                        ? sharedCalendars.map((item) =>
+                            String(item.calendarId) === String(calendarId)
+                                ? { ...item, permission }
+                                : item
+                        )
+                        : [...sharedCalendars, updatedShare],
+                };
+            })
+        );
     };
 
     const addGroupCalendar = (group) => {
@@ -136,6 +353,11 @@ export function CalendarProvider({children}){
         );
     };
 
+    // Wait until saved data is restored
+    if (!loaded) {
+        return null;
+    }
+
     return (
         <CalendarContext.Provider
             value={{
@@ -143,7 +365,9 @@ export function CalendarProvider({children}){
                 addCalendar,
                 groups,
                 addGroup,
-                addGroupCalendar, 
+                addGroupMember,
+                shareCalendarWithGroup,
+                addGroupCalendar,
                 selectedCalendarIds, 
                 toggleCalendar,
                 deleteCalendars}}
