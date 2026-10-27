@@ -1,5 +1,7 @@
 
 import React from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useCalendar } from './CalendarContext';
 import {
   Modal,
   View,
@@ -15,7 +17,26 @@ export default function EventDetailsScreen({
   onEdit,
   onDelete,
 }) {
+  // Access the calendars created in CalendarContext
+  const { calendars } = useCalendar();
+
   if (!event) return null;
+
+  // Find which calendar this event belongs to
+  const eventCalendar = calendars.find(
+    (calendar) =>
+      String(calendar.id) === String(event.calendarId || 'personal')
+  );
+
+  // Check whether the event belongs to a group
+  const isGroupEvent =
+    eventCalendar?.type === 'group' || Boolean(event.groupId);
+
+  // Get the actual calendar/group name
+  const calendarName =
+    event.calendarId === 'personal'
+      ? 'Personal Calendar'
+      : eventCalendar?.name || event.calendarName || 'Calendar';
 
   const formatTime = (time) => {
     const [hours, minutes] = time.split(':').map(Number);
@@ -66,12 +87,24 @@ export default function EventDetailsScreen({
             {formatTime(event.startTime)} – {formatTime(event.endTime)}
           </Text>
 
-          <Text style={styles.label}>Calendar</Text>
-          <Text style={styles.value}>
-            {event.calendarId === 'personal'
-              ? 'Personal Calendar'
-              : event.calendarName || 'Calendar'}
+          {/* Display the group name and icon for group events */}
+          <Text style={styles.label}>
+            {isGroupEvent ? 'Group' : 'Calendar'}
           </Text>
+
+          <View style={styles.calendarValueRow}>
+            {isGroupEvent && (
+              <Ionicons
+                name="people-outline"
+                size={18}
+                color="#4F46E5"
+              />
+            )}
+
+            <Text style={styles.calendarValueText}>
+              {calendarName}
+            </Text>
+          </View>
 
           <Text style={styles.label}>Description</Text>
           <Text style={styles.value}>
@@ -174,5 +207,16 @@ const styles = StyleSheet.create({
     color: '#C62828',
     fontSize: 16,
     fontWeight: '600',
+  },
+  calendarValueRow: {
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 8,
+  marginBottom: 20,
+  },
+  calendarValueText: {
+    fontSize: 16,
+    color: '#222222',
+    flexShrink: 1,
   },
 });
