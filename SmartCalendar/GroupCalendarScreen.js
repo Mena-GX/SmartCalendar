@@ -4,15 +4,40 @@ import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
 import AntDesign from '@expo/vector-icons/AntDesign';
 import { useEvents } from './EventContext';
+import { useCalendar } from './CalendarContext';
 import EventDetailsScreen from './EventDetailsScreen';
 import { Ionicons } from '@expo/vector-icons';
 
 
 export default function GroupCalendarScreen({navigation, route}){
 
+
     const {groupId, groupName} = route.params;
 
      const { events, deleteEvent } = useEvents();
+
+        // Get all calendars, including calendars created for groups.
+        const { calendars } = useCalendar();
+
+        // Find the calendar that belongs to the selected group.
+        const groupCalendar = calendars.find(
+            (calendar) =>
+                calendar.type === 'group' &&
+                String(calendar.groupId) === String(groupId)
+        );
+
+        // Only display events associated with this group.
+        // For now, this includes the group's own calendar.
+        // Later, we'll also include personal calendars shared into the group.
+        const groupEvents = useMemo(() => {
+            if (!groupCalendar) return [];
+
+            return events.filter(
+                (event) =>
+                    String(event.calendarId) === String(groupCalendar.id)
+            );
+        }, [events, groupCalendar?.id]);
+
         //month = calendar view
         //day = day view with timeline
         const [calendarView, setCalendarView] = useState('month');
@@ -21,7 +46,7 @@ export default function GroupCalendarScreen({navigation, route}){
         
         const [selectedEventId, setSelectedEventId] = useState(null);
     
-        const selectedEvent = events.find(
+        const selectedEvent = groupEvents.find(
             (event) => String(event.id) === selectedEventId
         );
     
@@ -29,39 +54,39 @@ export default function GroupCalendarScreen({navigation, route}){
     
         // Mark dates that contain events
         const markedDates = useMemo(() => {
-            const markings = {};
-    
-            events.forEach((event) => {
-                markings[event.date] = {
-                    marked: true,
-                    dotColor: '#808080',
-                };
-            });
-    
-            return markings;
-        }, [events]);
+        const markings = {};
+
+        groupEvents.forEach((event) => {
+            markings[event.date] = {
+                marked: true,
+                dotColor: groupCalendar?.color || '#808080',
+            };
+        });
+
+        return markings;
+    }, [groupEvents, groupCalendar?.color]);
     
         // Get events for the currently selected date
         const selectedDateEvents = useMemo(() => {
-            return events
-                .filter((event) => event.date === selectedDate)
-                .sort((a, b) => a.startTime.localeCompare(b.startTime));
-        }, [events, selectedDate]);
+        return groupEvents
+            .filter((event) => event.date === selectedDate)
+            .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    }, [groupEvents, selectedDate]);
     
         // Convert stored events to Calendar Kit event format
         const timelineEvents = useMemo(() => {
-            return events.map((event) => ({
-                id: String(event.id),
-                title: event.title,
-                start: {
-                    dateTime: `${event.date}T${event.startTime}:00`,
-                },
-                end: {
-                    dateTime: `${event.date}T${event.endTime}:00`,
-                },
-                color: '#808080',
-            }));
-        }, [events]);
+        return groupEvents.map((event) => ({
+            id: String(event.id),
+            title: event.title,
+            start: {
+                dateTime: `${event.date}T${event.startTime}:00`,
+            },
+            end: {
+                dateTime: `${event.date}T${event.endTime}:00`,
+            },
+            color: groupCalendar?.color || '#808080',
+        }));
+    }, [groupEvents, groupCalendar?.color]);
     
         // Format 24-hour time into AM/PM
         const displayTime = (time) => {
