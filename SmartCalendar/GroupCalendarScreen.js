@@ -17,7 +17,7 @@ export default function GroupCalendarScreen({navigation, route}){
      const { events, deleteEvent } = useEvents();
 
         // Get all calendars, including calendars created for groups.
-        const { calendars } = useCalendar();
+        const { calendars, addGroupMember } = useCalendar();
 
         // Find the calendar that belongs to the selected group.
         const groupCalendar = calendars.find(
@@ -125,6 +125,43 @@ export default function GroupCalendarScreen({navigation, route}){
                 </Pressable>
 
             </View>
+
+            {/* Temporary button to simulate a new member joining */}
+            {__DEV__ && (
+                <Pressable
+                    style={{
+                        paddingVertical: 12,
+                        paddingHorizontal: 15,
+                        alignSelf: 'flex-start',
+                    }}
+                    onPress={() => {
+                    const memberId = `test-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+                    const memberName = `Test ${memberId.slice(-4)}`;
+
+                    // Add the test member with a random color
+                    addGroupMember(groupId, {
+                        id: memberId,
+                        name: memberName,
+                    });
+
+                    // Confirm that the test member was added
+                    Alert.alert(
+                        'Test Member Added',
+                        `${memberName} was added to ${groupName}!`
+                    );
+                }}
+                >
+                    <Text
+                        style={{
+                            color: '#4F46E5',
+                            fontWeight: '600',
+                            fontSize: 15,
+                        }}
+                    >
+                        + Add Test Member
+                    </Text>
+                </Pressable>
+            )}
 
             {calendarView === 'month' ? (
             <View style={styles.calendar}>
