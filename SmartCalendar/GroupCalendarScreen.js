@@ -66,12 +66,6 @@ export default function GroupCalendarScreen({navigation, route}){
         return markings;
     }, [groupEvents, groupCalendar?.color]);
     
-        // Get events for the currently selected date
-        const selectedDateEvents = useMemo(() => {
-        return groupEvents
-            .filter((event) => event.date === selectedDate)
-            .sort((a, b) => a.startTime.localeCompare(b.startTime));
-    }, [groupEvents, selectedDate]);
     
         // Convert stored events to Calendar Kit event format
         const timelineEvents = useMemo(() => {
@@ -87,16 +81,6 @@ export default function GroupCalendarScreen({navigation, route}){
             color: groupCalendar?.color || '#808080',
         }));
     }, [groupEvents, groupCalendar?.color]);
-    
-        // Format 24-hour time into AM/PM
-        const displayTime = (time) => {
-            const [hours, minutes] = time.split(':').map(Number);
-            const period = hours >= 12 ? 'PM' : 'AM';
-            const hour12 = hours % 12 || 12;
-    
-            return `${hour12}:${String(minutes).padStart(2, '0')} ${period}`;
-        };
-    
     
         const formattedDate = selectedDate
         ? new Date(selectedDate + 'T00:00:00')
@@ -230,49 +214,6 @@ export default function GroupCalendarScreen({navigation, route}){
                                 {fullDate}
                             </Text>
                         </View>
-                    </View>
-                    
-                
-                    
-                    {/* Events for selected day */}
-                    <View style={styles.eventsSection}>
-                        <Text style={styles.eventsHeading}>
-                            Events
-                        </Text>
-
-                        {selectedDateEvents.length === 0 ? (
-                            <Text style={styles.emptyEventsText}>
-                                No events scheduled for this day.
-                            </Text>
-                        ) : (
-                            <ScrollView
-                                style={styles.eventsList}
-                                nestedScrollEnabled
-                            >
-                                {selectedDateEvents.map((event) => (
-                                    <View
-                                        key={event.id}
-                                        style={styles.eventCard}
-                                    >
-                                        <Text style={styles.eventTitle}>
-                                            {event.title}
-                                        </Text>
-
-                                        <Text style={styles.eventTime}>
-                                            {displayTime(event.startTime)}
-                                            {' – '}
-                                            {displayTime(event.endTime)}
-                                        </Text>
-
-                                        {event.description ? (
-                                            <Text style={styles.eventDescription}>
-                                                {event.description}
-                                            </Text>
-                                        ) : null}
-                                    </View>
-                                ))}
-                            </ScrollView>
-                        )}
                     </View>
 
                     <CalendarContainer 
