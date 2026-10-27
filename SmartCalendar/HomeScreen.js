@@ -6,6 +6,7 @@ import AntDesign from '@expo/vector-icons/AntDesign';
 import { useEvents } from './EventContext';
 import EventDetailsScreen from './EventDetailsScreen';
 import { useCalendar } from './CalendarContext';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 export default function HomeScreen({ navigation, route }) {
     const { events, deleteEvent } = useEvents();
@@ -357,6 +358,7 @@ export default function HomeScreen({ navigation, route }) {
                         <ScrollView>
                             {calendars.map((calendar) => {
                                 const isPersonal = calendar.type === 'personal';
+                                const isGroup = calendar.type === 'group';
                                 const isSelected = editMode ? calendarsToDelete.includes(String(calendar.id))
                                     : selectedCalendarIds.some((id) => String(id) === String(calendar.id));
                                 // const isSelected = selectedCalendarIds.includes(calendar.id);
@@ -395,6 +397,15 @@ export default function HomeScreen({ navigation, route }) {
                                                         : '#9ca3af'
                                             }
                                         />
+
+                                        {/* Display people icon next to group calendars */}
+                                        {isGroup && (
+                                            <Ionicons
+                                                name="people-outline"
+                                                size={18}
+                                                color={editMode ? '#9ca3af' : '#4F46E5'}
+                                            />
+                                        )}
 
                                         <Text
                                             style={[
