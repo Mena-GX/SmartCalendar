@@ -279,6 +279,25 @@ const addGroup = (group) => {
         );
     };
 
+    // Remove an imported calendar from a group without deleting its events
+    const unshareCalendarFromGroup = (groupId, calendarId) => {
+        setGroups((previous) =>
+            previous.map((group) => {
+                if (String(group.id) !== String(groupId)) {
+                    return group;
+                }
+
+                return {
+                    ...group,
+                    sharedCalendars: (group.sharedCalendars || []).filter(
+                        (item) =>
+                            String(item.calendarId) !== String(calendarId)
+                    ),
+                };
+            })
+        );
+    };
+
     const addGroupCalendar = (group) => {
         if (!group?.id) {
             console.warn('Cannot create a group calendar without a group ID.');
@@ -367,6 +386,7 @@ const addGroup = (group) => {
                 addGroup,
                 addGroupMember,
                 shareCalendarWithGroup,
+                unshareCalendarFromGroup,
                 addGroupCalendar,
                 selectedCalendarIds, 
                 toggleCalendar,

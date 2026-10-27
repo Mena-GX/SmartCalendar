@@ -22,6 +22,7 @@ export default function GroupCalendarScreen({navigation, route}){
             groups,
             addGroupMember,
             shareCalendarWithGroup,
+            unshareCalendarFromGroup,
         } = useCalendar();
 
         // Show or hide the Import Calendar popup
@@ -512,6 +513,47 @@ export default function GroupCalendarScreen({navigation, route}){
                                                 </Pressable>
                                             ))}
                                         </View>
+                                        {/* Only show Unimport for calendars already shared */}
+                                        {existingShare && (
+                                            <Pressable
+                                                onPress={() => {
+                                                    Alert.alert(
+                                                        'Unimport Calendar?',
+                                                        `Remove "${calendar.name}" from ${groupName}? The original calendar and its events will not be deleted.`,
+                                                        [
+                                                            {
+                                                                text: 'Cancel',
+                                                                style: 'cancel',
+                                                            },
+                                                            {
+                                                                text: 'Unimport',
+                                                                style: 'destructive',
+                                                                onPress: () => {
+                                                                    // Remove the calendar from this group
+                                                                    unshareCalendarFromGroup(groupId, calendar.id);
+
+                                                                    // Clear its temporary hidden state
+                                                                    setHiddenSharedCalendarIds((previous) =>
+                                                                        previous.filter(
+                                                                            (id) => id !== String(calendar.id)
+                                                                        )
+                                                                    );
+                                                                },
+                                                            },
+                                                        ]
+                                                    );
+                                                }}
+                                                style={{
+                                                    alignSelf: 'flex-start',
+                                                    paddingVertical: 10,
+                                                    marginTop: 8,
+                                                }}
+                                            >
+                                                <Text style={{ color: '#DC2626', fontWeight: '600' }}>
+                                                    Unimport Calendar
+                                                </Text>
+                                            </Pressable>
+                                        )}
                                     </View>
                                 );
                             })}
