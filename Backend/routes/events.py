@@ -6,19 +6,35 @@ from helpers import (
     is_uuid,
     owns_calendar,
     can_access_calendar,
+    fetch_accessible_calendar,
     is_group_member,
+    is_group_admin,
+    are_friends,
     parse_time,
     HEX_COLOR,
+    PRIVACY_LEVELS,
+    sanitize_event_for_viewer,
+    handle_db_error,
 )
 
 events = Blueprint('events', __name__)
 
-# inner join lets us filter on the calendar owner, since the secret key skips rls
-EVENT_SELECT = "*, calendars!inner(name, user_id)"
-EDITABLE_FIELDS = ("title", "start_time", "end_time", "description", "color", "calendar_id")
+EVENT_SELECT = "*, calendars!inner(name, user_id, group_id, default_privacy, visibility)"
+EDITABLE_FIELDS = (
+    "title",
+    "start_time",
+    "end_time",
+    "description",
+    "color",
+    "calendar_id",
+    "category",
+    "privacy_level",
+)
+
 
 def owned_events_query(user_id):
     return supabase.table("events").select(EVENT_SELECT).eq("calendars.user_id", user_id)
+
 
 def fetch_owned_event(event_id, user_id):
     if not is_uuid(event_id):
@@ -26,27 +42,40 @@ def fetch_owned_event(event_id, user_id):
     result = owned_events_query(user_id).eq("id", event_id).limit(1).execute()
     return result.data[0] if result.data else None
 
+
 def fetch_accessible_event(event_id, user_id):
-    """Fetches an event if user owns its calendar directly OR belongs to its group."""
+    """
+    Fetches an event if user owns its calendar directly, belongs to its group,
+    is an accepted friend of the owner, or if the calendar is public.
+    """
     if not is_uuid(event_id):
         return None
-    owned = fetch_owned_event(event_id, user_id)
-    if owned:
-        return owned
-    res = supabase.table("events").select("*, calendars(name, user_id, group_id)").eq("id", event_id).limit(1).execute()
+    res = (
+        supabase.table("events")
+        .select("*, calendars(name, user_id, group_id, default_privacy, visibility)")
+        .eq("id", event_id)
+        .limit(1)
+        .execute()
+    )
     if not res.data:
         return None
     ev = res.data[0]
     cal = ev.get("calendars") or {}
-    if cal.get("user_id") == user_id:
+    owner_id = cal.get("user_id")
+    if owner_id and str(owner_id) == str(user_id):
         return ev
     group_id = cal.get("group_id")
     if group_id and is_group_member(group_id, user_id):
         return ev
+    if cal.get("visibility") == "public":
+        return ev
+    if owner_id and are_friends(user_id, owner_id):
+        return ev
     return None
 
+
 def validate_event(event):
-    """returns an error message, or None if the merged event is valid"""
+    """Returns an error message, or None if the merged event is valid."""
     if not (event.get("title") or "").strip():
         return "Title is required"
     start = parse_time(event.get("start_time"))
@@ -61,17 +90,44 @@ def validate_event(event):
     color = event.get("color")
     if color is not None and not HEX_COLOR.match(color):
         return "color must be a hex value like #3B82F6"
+    privacy = event.get("privacy_level")
+    if privacy is not None and privacy not in PRIVACY_LEVELS:
+        return f"privacy_level must be one of: {', '.join(PRIVACY_LEVELS)}"
     return None
+
 
 @events.get('/')
 @auth_required
 def view_event():
     user_id = g.current_user.id
     calendar_id = request.args.get('calendar_id')
+    
     if calendar_id:
-        if not can_access_calendar(calendar_id, user_id):
-            return {"error": "Calendar not found"}, 404
-        query = supabase.table("events").select("*, calendars(name, user_id, group_id)").eq("calendar_id", calendar_id)
+        if not is_uuid(calendar_id):
+            return {"error": "Invalid calendar ID"}, 400
+
+        # Check if user owns it, belongs to group, or is allowed friend/public viewer
+        cal = fetch_accessible_calendar(calendar_id, user_id)
+        if not cal:
+            raw = (
+                supabase.table("calendars")
+                .select("id, name, user_id, group_id, default_privacy, visibility")
+                .eq("id", calendar_id)
+                .limit(1)
+                .execute()
+            )
+            if raw.data:
+                c = raw.data[0]
+                if c.get("visibility") == "public" or (c.get("user_id") and are_friends(user_id, c["user_id"])):
+                    cal = c
+        if not cal:
+            return {"error": "Calendar not found or access denied"}, 404
+
+        query = (
+            supabase.table("events")
+            .select("*, calendars(name, user_id, group_id, default_privacy, visibility)")
+            .eq("calendar_id", calendar_id)
+        )
     else:
         query = owned_events_query(user_id)
 
@@ -81,11 +137,33 @@ def view_event():
         query = query.gte("start_time", start)
     if end:
         query = query.lt("start_time", end)
+
     try:
         result = query.order("start_time").execute()
     except Exception as e:
-        return {"error": str(e)}, 400
-    return {"events": result.data}, 200
+        return handle_db_error(e)
+
+    # Sanitize each event for the viewer (owners see full details; others receive masked/filtered data)
+    sanitized_events = [
+        sanitized for ev in result.data
+        if (sanitized := sanitize_event_for_viewer(ev, user_id)) is not None
+    ]
+    return {"events": sanitized_events}, 200
+
+
+@events.get('/<event_id>')
+@auth_required
+def get_event(event_id):
+    user_id = g.current_user.id
+    event = fetch_accessible_event(event_id, user_id)
+    if not event:
+        return {"error": "Event not found"}, 404
+
+    sanitized = sanitize_event_for_viewer(event, user_id)
+    if not sanitized:
+        return {"error": "Event not found"}, 404
+    return {"event": sanitized}, 200
+
 
 @events.post('/')
 @auth_required
@@ -102,16 +180,17 @@ def create_event():
 
     if event.get("calendar_id"):
         if not can_access_calendar(event["calendar_id"], user_id):
-            return {"error": "Calendar not found"}, 404
+            return {"error": "Calendar not found or permission denied"}, 404
     else:
         event["calendar_id"] = get_personal_calendar_id(user_id)
 
     try:
         created = supabase.table("events").insert(event).execute()
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
     created_id = created.data[0]["id"]
     return {"event": fetch_accessible_event(created_id, user_id) or created.data[0]}, 201
+
 
 @events.put('/<event_id>')
 @auth_required
@@ -125,24 +204,49 @@ def edit_event(event_id):
     if not existing:
         return {"error": "Event not found"}, 404
 
+    # Ensure only the owner or group admin can edit
+    cal = existing.get("calendars") or {}
+    owner_id = cal.get("user_id")
+    group_id = cal.get("group_id")
+    is_owner = owner_id and str(owner_id) == str(user_id)
+    is_admin = group_id and is_group_admin(group_id, user_id)
+    if not (is_owner or is_admin):
+        return {"error": "Permission denied: only the event owner can edit this event"}, 403
+
     changes = {field: data[field] for field in EDITABLE_FIELDS if field in data}
     error = validate_event({**existing, **changes})
     if error:
         return {"error": error}, 400
     if "calendar_id" in changes and not can_access_calendar(changes["calendar_id"], user_id):
-        return {"error": "Calendar not found"}, 404
+        return {"error": "Calendar not found or permission denied"}, 404
 
     if changes:
         try:
             supabase.table("events").update(changes).eq("id", event_id).execute()
         except Exception as e:
-            return {"error": str(e)}, 400
+            return handle_db_error(e)
     return {"event": fetch_accessible_event(event_id, user_id)}, 200
+
 
 @events.delete('/<event_id>')
 @auth_required
 def delete_event(event_id):
-    if not fetch_accessible_event(event_id, g.current_user.id):
+    user_id = g.current_user.id
+    existing = fetch_accessible_event(event_id, user_id)
+    if not existing:
         return {"error": "Event not found"}, 404
-    supabase.table("events").delete().eq("id", event_id).execute()
+
+    # Ensure only the owner or group admin can delete
+    cal = existing.get("calendars") or {}
+    owner_id = cal.get("user_id")
+    group_id = cal.get("group_id")
+    is_owner = owner_id and str(owner_id) == str(user_id)
+    is_admin = group_id and is_group_admin(group_id, user_id)
+    if not (is_owner or is_admin):
+        return {"error": "Permission denied: only the event owner can delete this event"}, 403
+
+    try:
+        supabase.table("events").delete().eq("id", event_id).execute()
+    except Exception as e:
+        return handle_db_error(e)
     return "", 204

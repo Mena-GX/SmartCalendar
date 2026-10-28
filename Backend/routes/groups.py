@@ -7,6 +7,7 @@ from helpers import (
     get_group_membership,
     is_group_admin,
     fetch_group_calendar,
+    handle_db_error,
 )
 
 groups = Blueprint('groups', __name__)
@@ -25,7 +26,7 @@ def get_groups():
             .execute()
         )
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     raw_groups = res.data or []
     group_ids = [row["id"] for row in raw_groups]
@@ -81,7 +82,7 @@ def create_group():
     try:
         res = supabase.table("groups").insert(new_group).execute()
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     if not res.data:
         return {"error": "Failed to create group"}, 500
@@ -195,7 +196,7 @@ def edit_group(group_id):
         # Keep group calendar name in sync
         supabase.table("calendars").update({"name": name}).eq("group_id", group_id).execute()
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     cal = fetch_group_calendar(group_id)
 
@@ -227,7 +228,7 @@ def delete_group(group_id):
     try:
         supabase.table("groups").delete().eq("id", group_id).execute()
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     return {"message": "Group deleted successfully"}, 200
 
@@ -257,7 +258,7 @@ def get_group_members(group_id):
             .execute()
         )
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     members = []
     for row in res.data or []:
@@ -322,7 +323,7 @@ def add_group_member(group_id):
             .execute()
         )
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     member_row = insert_res.data[0] if insert_res.data else {"group_id": group_id, "user_id": user_id, "role": role}
     user_profile = user_res.data[0]
@@ -383,7 +384,7 @@ def update_group_member_role(group_id, user_id):
             .execute()
         )
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     member_row = update_res.data[0] if update_res.data else target_membership
     return {
@@ -436,6 +437,6 @@ def remove_group_member(group_id, user_id):
     try:
         supabase.table("group_members").delete().eq("group_id", group_id).eq("user_id", user_id).execute()
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     return {"message": "Member removed from group successfully"}, 200

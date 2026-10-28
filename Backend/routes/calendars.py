@@ -9,12 +9,14 @@ from helpers import (
     get_personal_calendar_id,
     is_uuid,
     fetch_owned_calendar,
+    PRIVACY_LEVELS,
+    handle_db_error,
 )
 
 calendars = Blueprint("calendars", __name__)
 
 CALENDAR_SELECT = "*"
-EDITABLE_FIELDS = ("name", "is_favorite", "visibility", "source", "sync_url")
+EDITABLE_FIELDS = ("name", "is_favorite", "visibility", "default_privacy", "source", "sync_url")
 
 
 def owned_calendars_query(userId):
@@ -25,6 +27,8 @@ def validate_calendar(calendar):
     """Returns an error message, or None if the merged calendar is valid."""
     if not (calendar.get("name") or "").strip():
         return "Name is required"
+    if calendar.get("default_privacy") and calendar["default_privacy"] not in PRIVACY_LEVELS:
+        return f"default_privacy must be one of: {', '.join(PRIVACY_LEVELS)}"
     return None
 
 
@@ -142,7 +146,7 @@ def view_calendars():
     try:
         result = query.order("created_at").execute()
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
     return {"calendars": result.data}, 200
 
 
@@ -163,7 +167,7 @@ def create_calendar():
     try:
         created = supabase.table("calendars").insert(calendar).execute()
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     return {"calendar": fetch_owned_calendar(created.data[0]["id"], user_id)}, 201
 
@@ -189,7 +193,7 @@ def edit_calendar(calendar_id):
         try:
             supabase.table("calendars").update(changes).eq("id", calendar_id).execute()
         except Exception as e:
-            return {"error": str(e)}, 400
+            return handle_db_error(e)
 
     return {"calendar": fetch_owned_calendar(calendar_id, user_id)}, 200
 
@@ -199,7 +203,10 @@ def edit_calendar(calendar_id):
 def delete_calendar(calendar_id):
     if not fetch_owned_calendar(calendar_id, g.current_user.id):
         return {"error": "Calendar Not Found"}, 404
-    supabase.table("calendars").delete().eq("id", calendar_id).execute()
+    try:
+        supabase.table("calendars").delete().eq("id", calendar_id).execute()
+    except Exception as e:
+        return handle_db_error(e)
     return "", 204
 
 
@@ -222,8 +229,12 @@ def import_calendar():
     # 1. Fetch & parse feed to validate it before creating the calendar
     try:
         detected_name, raw_events = fetch_and_parse_ics(feed_url, default_color=color)
+    except ValueError as e:
+        return {"error": str(e)}, 400
+    except httpx.HTTPError as e:
+        return {"error": f"Failed to fetch remote iCal feed: {str(e)}"}, 502
     except Exception as e:
-        return {"error": f"Failed to fetch or parse iCal feed: {str(e)}"}, 400
+        return {"error": f"Failed to parse iCal feed: {str(e)}"}, 400
 
     calendar_name = (custom_name or "").strip() or detected_name or "Imported Calendar"
 
@@ -248,19 +259,22 @@ def import_calendar():
         res = supabase.table("calendars").insert(new_calendar_data).execute()
         created_calendar = res.data[0]
     except Exception as e:
-        return {"error": f"Failed to create calendar: {str(e)}"}, 400
+        return handle_db_error(e)
 
     # 4. Upsert imported events
     cal_id = created_calendar["id"]
     events_to_upsert = [{**ev, "calendar_id": cal_id} for ev in raw_events]
     if events_to_upsert:
         chunk_size = 100
-        for i in range(0, len(events_to_upsert), chunk_size):
-            chunk = events_to_upsert[i:i + chunk_size]
-            supabase.table("events").upsert(
-                chunk,
-                on_conflict="calendar_id,external_id"
-            ).execute()
+        try:
+            for i in range(0, len(events_to_upsert), chunk_size):
+                chunk = events_to_upsert[i:i + chunk_size]
+                supabase.table("events").upsert(
+                    chunk,
+                    on_conflict="calendar_id,external_id"
+                ).execute()
+        except Exception as e:
+            return handle_db_error(e)
 
     return {
         "message": "Calendar imported successfully",
@@ -287,8 +301,10 @@ def sync_calendar(calendar_id):
 
     try:
         _, count = sync_calendar_events(calendar_id, sync_url)
+    except httpx.HTTPError as e:
+        return {"error": f"Failed to reach external calendar feed: {str(e)}"}, 502
     except Exception as e:
-        return {"error": f"Failed to sync calendar: {str(e)}"}, 400
+        return handle_db_error(e)
 
     updated = fetch_owned_calendar(calendar_id, user_id)
     return {

@@ -1,13 +1,17 @@
 from datetime import datetime
 from functools import wraps
+import logging
 import os
 import re
+from typing import Optional, Dict, Any, List, Tuple
 from uuid import UUID
 from dotenv import load_dotenv
 from flask import request, g
-from supabase import Client, ClientOptions, create_client
+from supabase import Client, ClientOptions, create_client, PostgrestAPIError, AuthApiError
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY")
@@ -184,4 +188,149 @@ def fetch_accessible_calendar(calendar_id, user_id):
 def can_access_calendar(calendar_id, user_id):
     """Returns True if user owns the calendar or belongs to its group, else False."""
     return bool(fetch_accessible_calendar(calendar_id, user_id))
+
+
+PRIVACY_LEVELS = ("details", "category", "busy", "private")
+
+
+def handle_db_error(e: Exception) -> Tuple[Dict[str, Any], int]:
+    """
+    Translates database, PostgREST, and auth exceptions into accurate HTTP status codes:
+    - 409 Conflict: Unique constraint violations (code 23505).
+    - 404 Not Found: Foreign key target missing (code 23503) or single row missing (PGRST116).
+    - 400 Bad Request: Client input/constraint errors (NOT NULL 23502, CHECK 23514, invalid syntax 22P02).
+    - 403 Forbidden: Permission denied / RLS failure (code 42501).
+    - 504 Gateway Timeout: Statement timeout (code 57014).
+    - 4xx/5xx: Upstream AuthApiError uses e.status.
+    - 500 Internal Server Error: Database connection drops, network errors, unexpected crashes.
+    """
+    logger.error("Database/backend error encountered: %s", e, exc_info=True)
+
+    if isinstance(e, PostgrestAPIError):
+        code = getattr(e, "code", "")
+        message = getattr(e, "message", str(e))
+        details = getattr(e, "details", None)
+        err_msg = details or message
+
+        # 409 Conflict: Unique violation
+        if code == "23505":
+            return {"error": err_msg or "A record with this identifier already exists"}, 409
+
+        # 404 Not Found: Foreign key missing target or single row missing
+        if code in ("23503", "PGRST116"):
+            return {"error": err_msg or "Referenced resource not found"}, 404
+
+        # 400 Bad Request: Constraint violations, null violations, syntax
+        if code in ("23502", "23514", "22P02", "22007", "22008"):
+            return {"error": err_msg or "Invalid data format or constraint violation"}, 400
+
+        # 403 Forbidden: Insufficient privilege
+        if code == "42501":
+            return {"error": "Permission denied"}, 403
+
+        # 504 Gateway Timeout
+        if code == "57014":
+            return {"error": "Database query timed out"}, 504
+
+        # PostgREST query parsing errors (client error)
+        if isinstance(code, str) and code.startswith("PGRST"):
+            return {"error": message}, 400
+
+        # Server-side Postgres errors (42P01 undefined table, connection errors, etc.)
+        return {"error": f"Database error: {message}"}, 500
+
+    if isinstance(e, AuthApiError):
+        status = getattr(e, "status", 400)
+        return {"error": getattr(e, "message", str(e))}, status
+
+    # Catch-all for unexpected server or code exceptions: 500
+    return {"error": f"Internal server error: {str(e)}"}, 500
+
+
+def are_friends(user_id_1: str, user_id_2: str) -> bool:
+    """Returns True if there is an accepted friendship between the two users."""
+    if not is_uuid(user_id_1) or not is_uuid(user_id_2) or str(user_id_1) == str(user_id_2):
+        return False
+    try:
+        res = (
+            supabase.table("friendships")
+            .select("id")
+            .or_(f"and(sender_id.eq.{user_id_1},receiver_id.eq.{user_id_2}),and(sender_id.eq.{user_id_2},receiver_id.eq.{user_id_1})")
+            .eq("status", "accepted")
+            .limit(1)
+            .execute()
+        )
+        return bool(res.data)
+    except Exception:
+        return False
+
+
+def sanitize_event_for_viewer(event: Dict[str, Any], viewer_id: str) -> Optional[Dict[str, Any]]:
+    """
+    Applies privacy filtering to an event based on the viewer's identity and permissions.
+    - If viewer is the owner (or group admin), the full event is returned intact.
+    - Otherwise, effective privacy level (event override > calendar default > 'busy') is applied:
+      * 'details': Returns full event details (title, category, description, location).
+      * 'category': Returns category and times; masks title to category, strips description and location.
+      * 'busy': Returns 'Busy' and times; strips title, description, location, and category.
+      * 'private': Returns None (event is completely omitted).
+    """
+    calendar = event.get("calendars") or {}
+    owner_id = calendar.get("user_id")
+    group_id = calendar.get("group_id")
+
+    # 1. Full access if viewer is the calendar owner
+    if owner_id and str(viewer_id) == str(owner_id):
+        return event
+
+    # 2. Full access if viewer is an admin of the group that owns the calendar
+    if group_id and is_group_admin(group_id, viewer_id):
+        return event
+
+    # 3. Determine effective privacy level
+    effective_privacy = event.get("privacy_level") or calendar.get("default_privacy") or "busy"
+    if effective_privacy not in PRIVACY_LEVELS:
+        effective_privacy = "busy"
+
+    # 'private' events are completely hidden from non-owners
+    if effective_privacy == "private":
+        return None
+
+    sanitized = {
+        "id": event.get("id"),
+        "calendar_id": event.get("calendar_id"),
+        "start_time": event.get("start_time"),
+        "end_time": event.get("end_time"),
+        "all_day": event.get("all_day", False),
+        "color": event.get("color", "#808080"),
+        "privacy_level": effective_privacy,
+        "is_restricted": effective_privacy != "details",
+        "calendars": {
+            "name": calendar.get("name", "Calendar"),
+            "user_id": owner_id,
+            "group_id": group_id,
+        } if calendar else None,
+    }
+
+    if effective_privacy == "details":
+        sanitized["title"] = event.get("title")
+        sanitized["description"] = event.get("description")
+        sanitized["category"] = event.get("category")
+        sanitized["location_name"] = event.get("location_name")
+        sanitized["priority"] = event.get("priority", "normal")
+    elif effective_privacy == "category":
+        category_name = event.get("category") or "General"
+        sanitized["title"] = category_name
+        sanitized["category"] = category_name
+        sanitized["description"] = None
+        sanitized["location_name"] = None
+        sanitized["priority"] = "normal"
+    elif effective_privacy == "busy":
+        sanitized["title"] = "Busy"
+        sanitized["category"] = None
+        sanitized["description"] = None
+        sanitized["location_name"] = None
+        sanitized["priority"] = "normal"
+
+    return sanitized
 

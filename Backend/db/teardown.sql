@@ -10,6 +10,7 @@ DROP TABLE IF EXISTS public.profiles CASCADE;
 
 -- 2. Drop custom ENUM types
 DROP TYPE IF EXISTS public.calendar_visibility CASCADE;
+DROP TYPE IF EXISTS public.privacy_level CASCADE;
 DROP TYPE IF EXISTS public.event_colors CASCADE;
 DROP TYPE IF EXISTS public.event_priorities CASCADE;
 DROP TYPE IF EXISTS public.friendship_status CASCADE;
