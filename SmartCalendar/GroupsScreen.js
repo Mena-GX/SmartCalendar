@@ -1,35 +1,16 @@
 import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState, useEffect } from 'react';
-import GroupCalendarScreen from './GroupCalendarScreen';
+import { useEffect } from 'react';
 import { useCalendar } from './CalendarContext';
 
 
-export default function GroupsScreen( {navigation, route} ){
-    const {groups, addGroup, addGroupCalendar} = useCalendar();
+export default function GroupsScreen( {navigation} ){
+    const {groups, refreshGroups} = useCalendar();
 
+    // Pick up groups and members added from other devices
     useEffect(() => {
-        const newGroup = route.params?.newGroup;
-
-        if(!newGroup) return;
-
-        const groupWithCalendar = {
-            ...newGroup,
-            calendarId:
-                newGroup.calendarId || `group-calendar-${newGroup.id}`,
-            // calendarColor:
-            //     newGroup.calendarColor || generateRandomColor(),
-        };
-
-        addGroup(groupWithCalendar);
-        addGroupCalendar(groupWithCalendar);
-
-        navigation.setParams({newGroup: undefined});
-    }, [route.params?.newGroup, 
-        navigation, 
-        addGroup, 
-        addGroupCalendar,
-    ]);
+        return navigation.addListener('focus', refreshGroups);
+    }, [navigation, refreshGroups]);
 
     return(
             <View style={styles.container}>

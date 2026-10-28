@@ -161,9 +161,11 @@ def create_group():
     user_id = g.current_user.id
     new_group = {
         "name": name.strip(),
-        "description": description,
         "created_by": user_id,
     }
+    # only send the column when used, so creating works before migration 005 is applied
+    if description is not None:
+        new_group["description"] = description
 
     try:
         res = supabase.table("groups").insert(new_group).execute()
@@ -241,7 +243,7 @@ def get_group(group_id):
 @auth_required
 def get_group_calendar_route(group_id):
     """Fetch the calendar associated with a group."""
-    group, error = load_group(group_id)
+    _, error = load_group(group_id)
     if error:
         return error
 
@@ -332,7 +334,7 @@ def delete_group(group_id):
 @auth_required
 def get_group_members(group_id):
     """List all members and their roles in a group."""
-    group, error = load_group(group_id)
+    _, error = load_group(group_id)
     if error:
         return error
 
@@ -357,7 +359,7 @@ def get_group_members(group_id):
 @auth_required
 def add_group_member(group_id):
     """Add a user to the group - admin only."""
-    group, error = load_group(group_id)
+    _, error = load_group(group_id)
     if error:
         return error
 
@@ -421,7 +423,7 @@ def add_group_member(group_id):
 @auth_required
 def update_group_member_role(group_id, user_id):
     """Promote or demote a member's role (admin vs member) - admin only."""
-    group, error = load_group(group_id)
+    _, error = load_group(group_id)
     if error:
         return error
     if not is_uuid(user_id):
@@ -467,7 +469,7 @@ def update_group_member_role(group_id, user_id):
 @auth_required
 def remove_group_member(group_id, user_id):
     """Remove a member from the group (admin) or leave the group (self)."""
-    group, error = load_group(group_id)
+    _, error = load_group(group_id)
     if error:
         return error
     if not is_uuid(user_id):

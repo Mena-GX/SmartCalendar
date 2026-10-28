@@ -2,46 +2,10 @@ import { useState } from "react";
 import { View, StyleSheet, Text, TextInput, Pressable, Image, FlatList } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFriends } from "./FriendsContext";
+import { useAuth } from "./AuthContext";
+import { useUserSearch } from "./UserSearch";
 
-//mock users for testing only needs backend integration
-const mockUsers = [
-    {
-        id: 1,
-        name: 'Bodhi',
-        username: 'bodhi',
-        profilePicture: require('./default_profile_image.png'),
-    },
-    {
-        id: 2,
-        name: 'Marcos',
-        username: 'marcos',
-        profilePicture: require('./default_profile_image.png'),
-    },
-    {
-        id: 3,
-        name: 'Mena',
-        username: 'mena',
-        profilePicture: require('./default_profile_image.png'),
-    },
-    {
-        id: 4,
-        name: 'Amber',
-        username: 'amber',
-        profilePicture: require('./default_profile_image.png'),
-    },
-    {
-        id: 5,
-        name: 'Ushnah',
-        username: 'ushnah',
-        profilePicture: require('./default_profile_image.png'),
-    },
-    {
-        id: 6,
-        name: 'Matt',
-        username: 'marr',
-        profilePicture: require('./default_profile_image.png'),
-    },
-];
+const defaultProfilePicture = require('./default_profile_image.png');
 
 export default function AddFriendsScreen(){
     const [searchUsername, setSearchUsername] = useState('');
@@ -49,14 +13,14 @@ export default function AddFriendsScreen(){
     const [showConfirmation, setShowConfirmation] = useState(false);
     const [confirmationMessage, setConfirmationMessage] = useState("");
 
+    const { user } = useAuth();
+    const { results, loading, error } = useUserSearch(searchUsername);
+
     //show all matching users, even those already friended
-    const filteredUsers = searchUsername.trim()
-        ? mockUsers.filter((person) =>
-            person.username
-                .toLowerCase()
-                .includes(searchUsername.trim().toLowerCase())
-            )
-        : [];
+    const filteredUsers = results.map((person) => ({
+        ...person,
+        profilePicture: defaultProfilePicture,
+    }));
 
     const handleAddFriend = (person) => {
         const alreadyFriends = friends.some(
@@ -162,12 +126,18 @@ export default function AddFriendsScreen(){
             <FlatList
                 data={filteredUsers}
                 renderItem={renderUser}
-                keyExtractor={(item) => item.id}
+                keyExtractor={(item) => String(item.id)}
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={styles.resultsList}
                 ListEmptyComponent={
                     <Text style={styles.emptyText}>
-                        {searchUsername.trim()
+                        {!user
+                            ? 'Log in to search for friends.'
+                            : error
+                            ? error
+                            : loading
+                            ? 'Searching...'
+                            : searchUsername.trim()
                             ? 'No users found. Try another username.'
                             : 'Start typing a username to find your friends.'
                         }

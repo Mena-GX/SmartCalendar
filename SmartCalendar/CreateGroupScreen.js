@@ -1,10 +1,10 @@
 import { StyleSheet, Text, View, Pressable, Alert, ScrollView, TextInput } from 'react-native';
 import React, {useState} from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { useCalendar } from './CalendarContext';
 
-const getTimeStamp = () => new Date().toISOString();
-
-export default function CreateGroupScreen({navigation, route}){
+export default function CreateGroupScreen({navigation}){
+    const { createGroup } = useCalendar();
 
     const [initialValues] = useState(() => ({
         name: '',
@@ -64,54 +64,19 @@ export default function CreateGroupScreen({navigation, route}){
         try{
             setIsSaving(true);
 
-            const newGroup = {
-                id: Date.now().toString(),
-
-                //replace with the authenticated user's UUID later
-                owner_id: route?.params?.userId ?? null,
-
+            await createGroup({
                 name: trimmedName,
                 description: description.trim(),
-                createdAt: getTimeStamp(),
-
-                //group images and members not implemented yet
-                image: null,
-                members: [],
-            };
-
-            console.log('Group created: ', newGroup);
-
-            // navigation.navigate({
-            //     name: 'GroupsScreen',
-            //     params: {
-            //         newGroup,
-            //     },
-            //     merge: true,
-            // });
-
-            navigation.navigate('MainTabs', {
-                screen: 'Groups',
-                params: {
-                    newGroup
-                },
             });
 
-            // navigation.navigate({
-            //     name: 'MainTabs',
-            //     params: {
-            //         screen: 'Groups',
-            //         params: {
-            //             newGroup
-            //         },
-            //     },
-            // });
-            
+            navigation.navigate('MainTabs', { screen: 'Groups' });
         } catch (error) {
             console.error('Failed to create group:', error);
 
+            // the backend's message says which field to fix
             Alert.alert(
-                'Error',
-                'Could not create your group. Please try again.'
+                'Could Not Create Group',
+                error.message || 'Please try again.'
             );
         } finally {
             setIsSaving(false);
@@ -191,8 +156,8 @@ export default function CreateGroupScreen({navigation, route}){
                     <Ionicons name='people-outline' size={22} color='#3c74cf'/>
 
                     <Text style={styles.infoText}>
-                        You can add group members and manage invitations when
-                        those features become available.
+                        After creating the group, open it and tap Add Member
+                        to invite people by username.
                     </Text>
                 </View>
 

@@ -1,5 +1,6 @@
 import React, {
     createContext,
+    useCallback,
     useContext,
     useState,
     useEffect,
@@ -7,6 +8,7 @@ import React, {
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
+import { apiFetch, fromApiGroup, fromApiMember } from './api';
 
 const CalendarContext = createContext(null);
 // Local storage for development and guest-mode calendars
@@ -94,6 +96,10 @@ export function CalendarProvider({children}){
 
     // Keep storage writes in order
     const saveQueue = useRef(Promise.resolve());
+
+    // Latest calendars, for merges that run outside a state update
+    const calendarsRef = useRef(calendars);
+    calendarsRef.current = calendars;
 
     // Restore saved calendars, groups, and member colors
     useEffect(() => {
@@ -208,8 +214,155 @@ const addGroup = (group) => {
     });
 };
 
-    // Add a new member and assign a random color
-    const addGroupMember = (groupId, member) => {
+    // Merge groups from the backend into local state.
+    // replace drops groups the backend didn't return (a full refresh);
+    // otherwise the given groups are added or updated.
+    const mergeServerGroups = useCallback((serverGroups, replace) => {
+        const serverIds = new Set(serverGroups.map((group) => String(group.id)));
+
+        setGroups((previous) => {
+            const merged = serverGroups.map((serverGroup) => {
+                const local = previous.find(
+                    (item) => String(item.id) === String(serverGroup.id)
+                );
+                const localMembers = local?.members || [];
+
+                // Keep each member's color from earlier sessions
+                const members = serverGroup.members
+                    .map((member) => {
+                        const existing = localMembers.find(
+                            (item) => String(item.id) === String(member.id)
+                        );
+                        return existing ? { ...member, color: existing.color } : member;
+                    })
+                    .reduce(addMemberWithColor, []);
+
+                return {
+                    ...local,
+                    ...serverGroup,
+                    members,
+                    // Calendar sharing has no backend yet, so it stays local
+                    sharedCalendars: local?.sharedCalendars || [],
+                };
+            });
+
+            if (replace) return merged;
+
+            return [
+                ...previous.filter((item) => !serverIds.has(String(item.id))),
+                ...merged,
+            ];
+        });
+
+        const knownIds = new Set(calendarsRef.current.map((calendar) => String(calendar.id)));
+
+        const groupCalendars = serverGroups
+            .filter((group) => group.calendarId)
+            .map((group) => {
+                const existing = calendarsRef.current.find(
+                    (calendar) => String(calendar.id) === String(group.calendarId)
+                );
+
+                return {
+                    id: group.calendarId,
+                    name: group.name,
+                    color: existing?.color || generateRandomColor(),
+                    type: 'group',
+                    groupId: String(group.id),
+                };
+            });
+
+        const groupCalendarIds = new Set(groupCalendars.map((calendar) => String(calendar.id)));
+
+        setCalendars((previous) => [
+            ...previous.filter((calendar) => {
+                if (calendar.type !== 'group') return true;
+                if (groupCalendarIds.has(String(calendar.id))) return false;
+                // Old local placeholder calendar for a group the backend now owns
+                if (serverIds.has(String(calendar.groupId))) return false;
+                return !replace;
+            }),
+            ...groupCalendars,
+        ]);
+
+        // Show new group calendars by default without re-showing ones the user hid
+        setSelectedCalendarIds((previous) => [
+            ...previous,
+            ...groupCalendars
+                .map((calendar) => calendar.id)
+                .filter((id) => !knownIds.has(String(id)) && !previous.includes(id)),
+        ]);
+    }, []);
+
+    // Load the signed-in user's groups from the backend
+    const refreshGroups = useCallback(async () => {
+        if (!user) return;
+
+        try {
+            const data = await apiFetch('/groups/');
+            mergeServerGroups(data.groups.map(fromApiGroup), true);
+        } catch (error) {
+            console.error('Failed to load groups:', error.message);
+        }
+    }, [user, mergeServerGroups]);
+
+    // Wait for saved data first so it doesn't overwrite the fresh groups
+    useEffect(() => {
+        if (loaded) {
+            refreshGroups();
+        }
+    }, [loaded, refreshGroups]);
+
+    // Create a group on the backend, or locally in guest mode
+    const createGroup = async ({ name, description }) => {
+        if (!user) {
+            const group = {
+                id: Date.now().toString(),
+                name,
+                description,
+                createdAt: new Date().toISOString(),
+                image: null,
+                members: [],
+            };
+
+            addGroup(group);
+            addGroupCalendar(group);
+            return group;
+        }
+
+        const data = await apiFetch('/groups/', {
+            method: 'POST',
+            body: { name, description },
+        });
+
+        // The create response has no member list; the creator is the only member
+        const group = fromApiGroup({
+            ...data.group,
+            members: [{
+                user_id: user.id,
+                username: user.username,
+                name: user.name,
+                role: 'admin',
+            }],
+        });
+
+        mergeServerGroups([group], false);
+        return group;
+    };
+
+    // Add a new member and assign a random color.
+    // Signed-in users add through the backend; guests add locally.
+    const addGroupMember = async (groupId, member) => {
+        let newMember = member;
+
+        if (user) {
+            const data = await apiFetch(`/groups/${groupId}/members`, {
+                method: 'POST',
+                body: { user_id: member.id },
+            });
+            newMember = fromApiMember(data.member);
+        }
+
         setGroups((previous) =>
             previous.map((group) => {
                 // Only update the selected group
@@ -221,11 +374,13 @@ const addGroup = (group) => {
                     ...group,
                     members: addMemberWithColor(
                         group.members || [],
-                        member
+                        newMember
                     ),
                 };
             })
         );
+
+        return newMember;
     };
 
     // Share a personal calendar with a group
@@ -384,6 +539,8 @@ const addGroup = (group) => {
                 addCalendar,
                 groups,
                 addGroup,
+                createGroup,
+                refreshGroups,
                 addGroupMember,
                 shareCalendarWithGroup,
                 unshareCalendarFromGroup,

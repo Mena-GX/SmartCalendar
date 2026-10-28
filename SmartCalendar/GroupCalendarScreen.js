@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Pressable, ScrollView, Alert, Modal } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView, Alert, Modal, TextInput, ActivityIndicator } from 'react-native';
 import React, { useMemo, useState} from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -7,6 +7,8 @@ import { useEvents } from './EventContext';
 import { useCalendar } from './CalendarContext';
 import EventDetailsScreen from './EventDetailsScreen';
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from './AuthContext';
+import { useUserSearch } from './UserSearch';
 
 
 export default function GroupCalendarScreen({navigation, route}){
@@ -25,8 +27,20 @@ export default function GroupCalendarScreen({navigation, route}){
             unshareCalendarFromGroup,
         } = useCalendar();
 
+        const { user } = useAuth();
+
         // Show or hide the Import Calendar popup
         const [showImportModal, setShowImportModal] = useState(false);
+
+        // Add Member popup: search text and the user currently being added
+        const [showAddMember, setShowAddMember] = useState(false);
+        const [memberSearch, setMemberSearch] = useState('');
+        const [addingMemberId, setAddingMemberId] = useState(null);
+        const {
+            results: memberResults,
+            loading: memberSearchLoading,
+            error: memberSearchError,
+        } = useUserSearch(showAddMember ? memberSearch : '', groupId);
 
         // Show or hide the calendar filter menu
         const [showCalendarFilters, setShowCalendarFilters] = useState(false);
@@ -38,6 +52,26 @@ export default function GroupCalendarScreen({navigation, route}){
         const currentGroup = groups.find(
             (group) => String(group.id) === String(groupId)
         );
+
+        // Only signed-in admins can add members through the backend
+        const canAddMembers = Boolean(user) && currentGroup?.role === 'admin';
+
+        const isGroupMember = (person) =>
+            person.is_member ||
+            (currentGroup?.members || []).some(
+                (member) => String(member.id) === String(person.id)
+            );
+
+        const handleAddMember = async (person) => {
+            setAddingMemberId(person.id);
+            try {
+                await addGroupMember(groupId, person);
+            } catch (error) {
+                Alert.alert('Could Not Add Member', error.message);
+            } finally {
+                setAddingMemberId(null);
+            }
+        };
 
         // Find personal calendars
         const personalCalendars = calendars.filter(
@@ -192,8 +226,25 @@ export default function GroupCalendarScreen({navigation, route}){
 
             </View>
 
-            {/* Temporary button to simulate a new member joining */}
-            {__DEV__ && (
+            {canAddMembers && (
+                <Pressable
+                    style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        padding: 12,
+                        gap: 8,
+                    }}
+                    onPress={() => setShowAddMember(true)}
+                >
+                    <Ionicons name="person-add-outline" size={20} color="#4F46E5" />
+                    <Text style={{ color: '#4F46E5', fontWeight: '600' }}>
+                        Add Member
+                    </Text>
+                </Pressable>
+            )}
+
+            {/* Guest mode has no backend, so simulate a member joining */}
+            {__DEV__ && !user && (
                 <Pressable
                     style={{
                         paddingVertical: 12,
@@ -562,6 +613,136 @@ export default function GroupCalendarScreen({navigation, route}){
                         <Text style={{ marginTop: 15, color: '#888', fontSize: 12 }}>
                             Permissions are currently a local preview.
                         </Text>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Add Member popup */}
+            <Modal
+                visible={showAddMember}
+                transparent={true}
+                animationType="slide"
+                onRequestClose={() => setShowAddMember(false)}
+            >
+                <View style={{
+                    flex: 1,
+                    backgroundColor: 'rgba(0,0,0,0.4)',
+                    justifyContent: 'center',
+                    padding: 20,
+                }}>
+                    <View style={{
+                        backgroundColor: 'white',
+                        borderRadius: 16,
+                        padding: 20,
+                        maxHeight: '80%',
+                    }}>
+                        <View style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                        }}>
+                            <Text style={{ fontSize: 22, fontWeight: 'bold' }}>
+                                Add Member
+                            </Text>
+
+                            <Pressable
+                                onPress={() => {
+                                    setShowAddMember(false);
+                                    setMemberSearch('');
+                                }}
+                                accessibilityLabel="Close"
+                            >
+                                <Ionicons name="close" size={24} color="#333" />
+                            </Pressable>
+                        </View>
+
+                        <TextInput
+                            style={{
+                                borderWidth: 1,
+                                borderColor: '#ddd',
+                                borderRadius: 10,
+                                paddingHorizontal: 14,
+                                paddingVertical: 12,
+                                fontSize: 16,
+                                marginVertical: 15,
+                            }}
+                            placeholder="Search by username or name"
+                            placeholderTextColor="#888"
+                            value={memberSearch}
+                            onChangeText={setMemberSearch}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            autoFocus
+                        />
+
+                        {memberSearchLoading && (
+                            <ActivityIndicator color="#4F46E5" style={{ marginBottom: 10 }} />
+                        )}
+
+                        {memberSearchError && (
+                            <Text style={{ color: '#DC2626', marginBottom: 10 }}>
+                                {memberSearchError}
+                            </Text>
+                        )}
+
+                        <ScrollView keyboardShouldPersistTaps="handled">
+                            {!memberSearchLoading && memberSearch.trim() !== '' && memberResults.length === 0 && !memberSearchError && (
+                                <Text style={{ color: '#888' }}>
+                                    No users found. Try another name.
+                                </Text>
+                            )}
+
+                            {memberResults.map((person) => {
+                                const alreadyMember = isGroupMember(person);
+                                const isAdding = addingMemberId === person.id;
+
+                                return (
+                                    <View
+                                        key={String(person.id)}
+                                        style={{
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            paddingVertical: 12,
+                                            borderBottomWidth: 1,
+                                            borderBottomColor: '#eee',
+                                        }}
+                                    >
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={{ fontSize: 16, fontWeight: '600' }}>
+                                                {person.name}
+                                            </Text>
+                                            <Text style={{ color: '#666', marginTop: 2 }}>
+                                                @{person.username}
+                                            </Text>
+                                        </View>
+
+                                        <Pressable
+                                            onPress={() => handleAddMember(person)}
+                                            disabled={alreadyMember || isAdding}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={
+                                                alreadyMember
+                                                    ? `${person.username} is already a member`
+                                                    : `Add ${person.username} to ${groupName}`
+                                            }
+                                            style={{
+                                                paddingVertical: 8,
+                                                paddingHorizontal: 14,
+                                                borderRadius: 8,
+                                                backgroundColor: alreadyMember ? '#E5E7EB' : '#4F46E5',
+                                            }}
+                                        >
+                                            <Text style={{
+                                                color: alreadyMember ? '#555' : 'white',
+                                                fontWeight: '600',
+                                            }}>
+                                                {alreadyMember ? 'Added' : isAdding ? 'Adding...' : 'Add'}
+                                            </Text>
+                                        </Pressable>
+                                    </View>
+                                );
+                            })}
+                        </ScrollView>
                     </View>
                 </View>
             </Modal>

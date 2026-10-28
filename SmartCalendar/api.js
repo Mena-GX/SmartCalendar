@@ -130,6 +130,35 @@ export function fromApiEvent(row) {
     // the event form only knows the 'personal' sentinel
     calendarId: row.calendars?.name === 'Personal' ? 'personal' : row.calendar_id,
     calendarName: row.calendars?.name || 'Calendar',
-    groupId: null,
+    groupId: row.calendars?.group_id || null,
   };
+}
+
+export function fromApiMember(row) {
+  return {
+    id: row.user_id,
+    name: row.name,
+    username: row.username,
+    role: row.role,
+  };
+}
+
+export function fromApiGroup(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description || '',
+    role: row.role,
+    createdBy: row.created_by,
+    calendarId: row.calendar_id,
+    members: (row.members || []).map(fromApiMember),
+  };
+}
+
+// group_id makes the api mark which results are already in that group
+export async function searchUsers(query, groupId) {
+  const params = new URLSearchParams({ q: query });
+  if (groupId) params.append('group_id', groupId);
+  const data = await apiFetch(`/users/?${params}`);
+  return data.users;
 }
