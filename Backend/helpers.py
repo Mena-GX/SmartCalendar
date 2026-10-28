@@ -11,7 +11,7 @@ from supabase import Client, ClientOptions, create_client, PostgrestAPIError, Au
 
 load_dotenv()
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("smart_calendar.helpers")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY")
@@ -223,14 +223,34 @@ def handle_db_error(e: Exception, action: Optional[str] = None) -> Tuple[Dict[st
     action (e.g. "insert into group_members") is prefixed to the message so the
     caller can see which query failed.
     """
-    body, status = _translate_db_error(e)
+    body, status = _translate_db_error(e, action=action)
     if action:
         body["error"] = f"failed to {action}: {body['error']}"
+
+    try:
+        g.last_db_error = {
+            "action": action,
+            "status": status,
+            "error": body.get("error"),
+            "error_type": type(e).__name__,
+        }
+    except Exception:
+        pass
+
     return body, status
 
 
-def _translate_db_error(e: Exception) -> Tuple[Dict[str, Any], int]:
-    logger.error("Database/backend error encountered: %s", e, exc_info=True)
+def _translate_db_error(e: Exception, action: Optional[str] = None) -> Tuple[Dict[str, Any], int]:
+    logger.error(
+        "Database error%s: %s",
+        f" during {action}" if action else "",
+        e,
+        exc_info=True,
+        extra={
+            "action": action,
+            "error_type": type(e).__name__,
+        },
+    )
 
     if isinstance(e, PostgrestAPIError):
         code = getattr(e, "code", "")
