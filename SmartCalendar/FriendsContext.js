@@ -19,8 +19,16 @@ export function FriendsProvider({children}){
         });
     };
 
+    const removeFriend = (friendIds) => {
+        setFriends((currentFriends) =>
+            currentFriends.filter(
+                (friend) => !friendIds.includes(friend.id)
+            )
+        );
+    };
+
     return (
-        <FriendsContext.Provider value={{ friends, addFriend }}>
+        <FriendsContext.Provider value={{ friends, addFriend, removeFriend }}>
             {children}
         </FriendsContext.Provider>
     )

@@ -1,39 +1,140 @@
-import {View, Text, StyleSheet, FlatList, Image, Pressable} from 'react-native'
+import {View, Text, StyleSheet, FlatList, Image, Pressable, Alert} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFriends } from './FriendsContext'
+import { useState } from 'react';
 
 export default function FriendsListScreen({navigation}){
-    const {friends} = useFriends();
+    const {friends, removeFriend} = useFriends();
 
-    const renderFriend= ({item}) => (
-        <View style={styles.friendCard}>
-            <Image
-                source={item.profilePicture}
-                style={styles.profilePicture}
-            />
+    const [isEditing, setIsEditing] = useState(false);
+    const [selectedFriends, setSelectedFriends] = useState([]);
 
-            <View style={styles.friendInfo}>
-                <Text style={styles.name}>{item.name}</Text>
+    const toggleEditMode = () => {
+        setIsEditing((current) => !current);
+        setSelectedFriends([]);
+    };
 
-                <Text style={styles.username}>@{item.username}</Text>
-            </View>
+    const toggleFriendSelection = (friendId) => {
+        setSelectedFriends((currentSelected) =>
+            currentSelected.includes(friendId)
+                ? currentSelected.filter((id) => id !== friendId)
+                : [...currentSelected, friendId]
+        );
+    };
 
-            <Ionicons
-                name="checkmark-circle"
-                size={24}
-                color="#2e9d63"
-            />
-        </View>
-    );
+    const handleRemoveFriends = () => {
+        if(selectedFriends.length === 0){
+            Alert.alert(
+                'No Friends Selected',
+                'Select at least one friend to remove',
+            );
+            return;
+        }
+
+        Alert.alert(
+            'Remove Friends',
+            `Are you sure you want to remove ${
+                selectedFriends.length
+            } ${selectedFriends.length === 1 ? 'friend' : 'friends'}?`,
+            [
+                {
+                    text: 'Cancel',
+                    style: 'cancel',
+                },
+                {
+                    text: 'Remove',
+                    style: 'destructive',
+                    onPress: () => {
+                        removeFriend(selectedFriends);
+                        setSelectedFriends([]);
+                        setIsEditing(false);
+                    },
+                },
+            ]
+        );
+    };
+
+    const renderFriend= ({item}) => {
+        const isSelected = selectedFriends.includes(item.id);
+
+        return (
+            <Pressable style={[
+                styles.friendCard,
+                isEditing && isSelected && styles.selectedFriendCard,
+                ]}
+                onPress={() => {
+                    if(isEditing) {
+                        toggleFriendSelection(item.id);
+                    }
+                }}
+                disabled={!isEditing}
+            >
+                <Image
+                    source={item.profilePicture}
+                    style={styles.profilePicture}
+                />
+
+                <View style={styles.friendInfo}>
+                    <Text style={styles.name}>{item.name}</Text>
+
+                    <Text style={styles.username}>@{item.username}</Text>
+                </View>
+
+                {isEditing ? (
+                    <Ionicons
+                        name={
+                            isSelected
+                                ? 'checkmark-circle'
+                                : 'ellipse-outline'
+                        }
+                        size={26}
+                        color={isSelected ? '#2978d0' : '#aaa'}
+                    />
+                ) : (
+                    <Ionicons
+                        name='checkmark-circle'
+                        size={24}
+                        color="#2e9d63"
+                    />
+                )}
+            </Pressable>
+        );
+    };
 
     return (
         <View style={styles.container}>
-            <Text style={styles.title}>My Friends</Text>
+            <View style={styles.header}>
+                <View style={styles.headerSpacer}/>
+
+                <Text style={styles.title}>My Friends</Text>
+
+                <Pressable
+                    style={styles.editButton}
+                    onPress={toggleEditMode}
+                    accessibilityRole='button'
+                    accessibilityLabel={
+                        isEditing ? 'Cancel editing friends' : 'Edit friends'
+                    }
+                >
+                    <Ionicons 
+                        name={isEditing ? 'close' : 'create-outline'}
+                        size={25}
+                        color='#2978d0'
+                    />
+                </Pressable>
+            </View>
+            
 
             <Text style={styles.subtitle}>
                 {friends.length}{' '}
                 {friends.length === 1 ? 'friend' : 'friends'}
             </Text>
+
+            {isEditing && friends.length > 0 && (
+                <Text style={styles.selectionHint}>
+                    Select the friends you want to remove
+                </Text>
+            )}
 
             <FlatList
                 data={friends}
@@ -70,6 +171,35 @@ export default function FriendsListScreen({navigation}){
                     </View>
                 }
             />
+
+            {isEditing && friends.length > 0 && (
+                <View style={styles.editActions}>
+                    <Pressable
+                        style={styles.cancelButton}
+                        onPress={toggleEditMode}
+                    >
+                        <Text style={styles.cancelButtonText}>Cancel</Text>
+                    </Pressable>
+
+                    <Pressable
+                        style={[
+                            styles.removeButton,
+                            selectedFriends.length === 0 &&
+                                styles.removeButtonDisabled,
+                        ]}
+                        onPress={handleRemoveFriends}
+                    >
+                        <Ionicons
+                            name="trash-outline"
+                            size={18}
+                            color="#fff"
+                        />
+                        <Text style={styles.removeButtonText}>
+                            Remove ({selectedFriends.length})
+                        </Text>
+                    </Pressable>
+                </View>
+            )}
         </View>
     );
 }
@@ -81,11 +211,29 @@ const styles = StyleSheet.create({
         padding: 20,
     },
 
+    header: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginTop: 10,
+    },
+
+    headerSpacer: {
+        width: 40,
+    },
+
     title: {
         fontSize: 30,
         fontWeight: 'bold',
         marginTop: 10,
         alignSelf: 'center',
+    },
+
+    editButton: {
+        width: 40,
+        height: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
 
     subtitle: {
@@ -94,6 +242,13 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         marginTop: 6,
         marginBottom: 22,
+    },
+
+    selectionHint: {
+        fontSize: 14,
+        color: '#777',
+        textAlign: 'center',
+        marginBottom: 14,
     },
 
     list: {
@@ -113,6 +268,11 @@ const styles = StyleSheet.create({
         marginBottom: 12,
         borderWidth: 1,
         borderColor: '#e5e5e5',
+    },
+
+    selectedFriendCard: {
+        backgroundColor: '#f0f6ff',
+        borderColor: '#2978d0'
     },
 
     profilePicture: {
@@ -173,5 +333,50 @@ const styles = StyleSheet.create({
 
     addFriendsButtonText: {
         color: 'white',
+    },
+
+    editActions: {
+        flexDirection: 'row',
+        gap: 12,
+        paddingTop: 12,
+        paddingBottom: 8,
+        borderTopWidth: 1,
+        borderTopColor: '#eee',
+    },
+
+    cancelButton: {
+        flex: 1,
+        height: 48,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#f1f1f1',
+        borderRadius: 12,
+    },
+
+    cancelButtonText: {
+        color: '#333',
+        fontSize: 15,
+        fontWeight: '600',
+    },
+
+    removeButton: {
+        flex: 1,
+        height: 48,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+        backgroundColor:"#d93636",
+        borderRadius: 12,
+    },
+
+    removeButtonDisabled: {
+        backgroundColor: '#c5c5c5',
+    },
+
+    removeButtonText: {
+        color: '#fff',
+        fontSize: 15,
+        fontWeight: '600',
     },
 });
