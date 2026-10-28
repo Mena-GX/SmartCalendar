@@ -4,6 +4,8 @@ from helpers import (
     auth_required,
     get_personal_calendar_id,
     is_uuid,
+    invalid_uuid,
+    accessible_calendar_ids,
     owns_calendar,
     can_access_calendar,
     fetch_accessible_calendar,
@@ -104,7 +106,7 @@ def view_event():
     
     if calendar_id:
         if not is_uuid(calendar_id):
-            return {"error": "Invalid calendar ID"}, 400
+            return invalid_uuid("calendar_id", calendar_id, "query string")
 
         # Check if user owns it, belongs to group, or is allowed friend/public viewer
         cal = fetch_accessible_calendar(calendar_id, user_id)
@@ -121,7 +123,7 @@ def view_event():
                 if c.get("visibility") == "public" or (c.get("user_id") and are_friends(user_id, c["user_id"])):
                     cal = c
         if not cal:
-            return {"error": "Calendar not found or access denied"}, 404
+            return {"error": f"calendar {calendar_id} not found, or you don't own it, aren't in its group, and aren't friends with its owner"}, 404
 
         query = (
             supabase.table("events")
@@ -129,7 +131,16 @@ def view_event():
             .eq("calendar_id", calendar_id)
         )
     else:
-        query = owned_events_query(user_id)
+        # own calendars plus group calendars, so group events show up in the main list
+        try:
+            ids = accessible_calendar_ids(user_id)
+        except Exception as e:
+            return handle_db_error(e, "select calendars for the current user")
+        query = (
+            supabase.table("events")
+            .select("*, calendars(name, user_id, group_id, default_privacy, visibility)")
+            .in_("calendar_id", ids)
+        )
 
     start = request.args.get('start')
     end = request.args.get('end')
@@ -141,7 +152,7 @@ def view_event():
     try:
         result = query.order("start_time").execute()
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "select events")
 
     # Sanitize each event for the viewer (owners see full details; others receive masked/filtered data)
     sanitized_events = [

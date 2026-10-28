@@ -3,6 +3,7 @@ from helpers import (
     supabase,
     auth_required,
     is_uuid,
+    invalid_uuid,
     fetch_group,
     get_group_membership,
     is_group_admin,
@@ -12,39 +13,114 @@ from helpers import (
 
 groups = Blueprint('groups', __name__)
 
+ROLES = ("admin", "member")
+MEMBER_SELECT = "group_id, user_id, role, joined_at, profiles(username, name)"
+
+
+def load_group(group_id):
+    """Returns (group, None) or (None, error response) for a group id taken from the URL."""
+    if not is_uuid(group_id):
+        return None, invalid_uuid("group_id", group_id)
+    group = fetch_group(group_id)
+    if not group:
+        return None, ({"error": f"group {group_id} not found"}, 404)
+    return group, None
+
+
+def not_member(group_id, action):
+    return {"error": f"you must be a member of group {group_id} to {action}"}, 403
+
+
+def not_admin(group_id, action):
+    return {"error": f"you must be an admin of group {group_id} to {action}"}, 403
+
+
+def json_body():
+    """Returns (data, None) or (None, error response) when the body isn't a JSON object."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return None, ({"error": "request body must be a JSON object sent with Content-Type: application/json"}, 400)
+    return data, None
+
+
+def clean_description(value):
+    """Returns (description, None) or (None, error message); blank strings become null."""
+    if value is None:
+        return None, None
+    if not isinstance(value, str):
+        return None, f"description in request body must be a string, got {type(value).__name__}"
+    return value.strip() or None, None
+
+
+def format_member(row):
+    profile = row.get("profiles") or {}
+    return {
+        "user_id": row["user_id"],
+        "role": row["role"],
+        "joined_at": row.get("joined_at"),
+        "username": profile.get("username"),
+        "name": profile.get("name"),
+    }
+
+
+def count_admins(group_id):
+    res = (
+        supabase.table("group_members")
+        .select("user_id")
+        .eq("group_id", group_id)
+        .eq("role", "admin")
+        .execute()
+    )
+    return len(res.data or [])
+
+
 @groups.get("/")
 @auth_required
 def get_groups():
-    """List all groups the current user belongs to or created."""
+    """List all groups the current user belongs to, with each group's calendar and members."""
     user_id = g.current_user.id
     try:
         res = (
             supabase.table("groups")
-            .select("id, name, created_by, created_at, group_members!inner(role, joined_at)")
+            .select("id, name, description, created_by, created_at, group_members!inner(role, joined_at)")
             .eq("group_members.user_id", user_id)
             .order("created_at", desc=True)
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "select groups for the current user")
 
     raw_groups = res.data or []
     group_ids = [row["id"] for row in raw_groups]
 
-    # Pre-fetch group calendars in one query to avoid N+1 queries
+    # one query each for calendars and members instead of one per group
     calendars_by_group = {}
+    members_by_group = {gid: [] for gid in group_ids}
     if group_ids:
         try:
             cal_res = (
                 supabase.table("calendars")
-                .select("id, name, group_id, color")
+                .select("id, name, group_id")
                 .in_("group_id", group_ids)
                 .execute()
             )
-            for c in cal_res.data or []:
-                calendars_by_group[c["group_id"]] = c
-        except Exception:
-            pass
+        except Exception as e:
+            return handle_db_error(e, "select group calendars")
+        for c in cal_res.data or []:
+            calendars_by_group[c["group_id"]] = c
+
+        try:
+            mem_res = (
+                supabase.table("group_members")
+                .select(MEMBER_SELECT)
+                .in_("group_id", group_ids)
+                .order("joined_at")
+                .execute()
+            )
+        except Exception as e:
+            return handle_db_error(e, "select group_members")
+        for row in mem_res.data or []:
+            members_by_group[row["group_id"]].append(format_member(row))
 
     groups_data = []
     for row in raw_groups:
@@ -54,43 +130,53 @@ def get_groups():
         groups_data.append({
             "id": row["id"],
             "name": row["name"],
+            "description": row.get("description"),
             "created_by": row["created_by"],
             "created_at": row["created_at"],
             "role": membership.get("role", "member"),
             "joined_at": membership.get("joined_at"),
             "calendar_id": cal["id"] if cal else None,
             "calendar": cal,
+            "members": members_by_group.get(row["id"], []),
         })
 
     return {"groups": groups_data}, 200
+
 
 @groups.post("/")
 @auth_required
 def create_group():
     """Create a new group (creator is automatically assigned admin role and a group calendar is created)."""
-    data = request.get_json(silent=True) or {}
-    name = (data.get("name") or "").strip()
-    if not name:
-        return {"error": "Group name is required"}, 400
+    data, error = json_body()
+    if error:
+        return error
+
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return {"error": "name in request body is required and cannot be blank"}, 400
+    description, error = clean_description(data.get("description"))
+    if error:
+        return {"error": error}, 400
 
     user_id = g.current_user.id
     new_group = {
-        "name": name,
+        "name": name.strip(),
+        "description": description,
         "created_by": user_id,
     }
 
     try:
         res = supabase.table("groups").insert(new_group).execute()
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "insert into groups")
 
     if not res.data:
-        return {"error": "Failed to create group"}, 500
+        return {"error": "failed to insert into groups: the database returned no row"}, 500
 
     created_group = res.data[0]
     group_id = created_group["id"]
 
-    # Database trigger automatically creates the calendar; fetch it, with fallback insert if migration is not yet applied
+    # the on_group_created trigger makes the calendar; insert it here if migration 003 isn't applied
     cal = fetch_group_calendar(group_id)
     if not cal:
         try:
@@ -99,9 +185,9 @@ def create_group():
                 .insert({"group_id": group_id, "name": created_group["name"]})
                 .execute()
             )
-            cal = cal_res.data[0] if cal_res.data else None
-        except Exception:
-            cal = None
+        except Exception as e:
+            return handle_db_error(e, f"insert calendar for new group {group_id} (is migration 003 applied?)")
+        cal = cal_res.data[0] if cal_res.data else None
 
     return {
         "group": {
@@ -113,20 +199,18 @@ def create_group():
         "message": "Group created successfully",
     }, 201
 
+
 @groups.get("/<group_id>")
 @auth_required
 def get_group(group_id):
     """Get details for a specific group."""
-    if not is_uuid(group_id):
-        return {"error": "Invalid group ID"}, 400
-
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
+    group, error = load_group(group_id)
+    if error:
+        return error
 
     membership = get_group_membership(group_id, g.current_user.id)
     if not membership:
-        return {"error": "Forbidden: You are not a member of this group"}, 403
+        return not_member(group_id, "view it")
 
     try:
         count_res = (
@@ -135,9 +219,9 @@ def get_group(group_id):
             .eq("group_id", group_id)
             .execute()
         )
-        member_count = count_res.count if count_res.count is not None else 1
-    except Exception:
-        member_count = 1
+    except Exception as e:
+        return handle_db_error(e, "count group_members")
+    member_count = count_res.count if count_res.count is not None else 1
 
     cal = fetch_group_calendar(group_id)
 
@@ -152,83 +236,93 @@ def get_group(group_id):
         "calendar": cal,
     }, 200
 
+
 @groups.get("/<group_id>/calendar")
 @auth_required
 def get_group_calendar_route(group_id):
     """Fetch the calendar associated with a group."""
-    if not is_uuid(group_id):
-        return {"error": "Invalid group ID"}, 400
-
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
+    group, error = load_group(group_id)
+    if error:
+        return error
 
     if not get_group_membership(group_id, g.current_user.id):
-        return {"error": "Forbidden: You are not a member of this group"}, 403
+        return not_member(group_id, "view its calendar")
 
     cal = fetch_group_calendar(group_id)
     if not cal:
-        return {"error": "Calendar not found for this group"}, 404
+        return {"error": f"group {group_id} has no calendar; apply migration 003 to backfill one"}, 404
 
     return {"calendar": cal}, 200
+
 
 @groups.put("/<group_id>")
 @auth_required
 def edit_group(group_id):
-    """Edit group details (e.g. name) - admin only."""
-    if not is_uuid(group_id):
-        return {"error": "Invalid group ID"}, 400
-
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
+    """Edit group name and/or description - admin only."""
+    group, error = load_group(group_id)
+    if error:
+        return error
 
     if not is_group_admin(group_id, g.current_user.id):
-        return {"error": "Forbidden: Admin privileges required"}, 403
+        return not_admin(group_id, "edit it")
 
-    data = request.get_json(silent=True) or {}
-    name = (data.get("name") or "").strip()
-    if not name:
-        return {"error": "Group name is required"}, 400
+    data, error = json_body()
+    if error:
+        return error
+
+    changes = {}
+    if "name" in data:
+        name = data["name"]
+        if not isinstance(name, str) or not name.strip():
+            return {"error": "name in request body cannot be blank when provided"}, 400
+        changes["name"] = name.strip()
+    if "description" in data:
+        description, error = clean_description(data["description"])
+        if error:
+            return {"error": error}, 400
+        changes["description"] = description
+    if not changes:
+        return {"error": "request body must include at least one of: name, description"}, 400
 
     try:
-        res = supabase.table("groups").update({"name": name}).eq("id", group_id).execute()
-        # Keep group calendar name in sync
-        supabase.table("calendars").update({"name": name}).eq("group_id", group_id).execute()
+        res = supabase.table("groups").update(changes).eq("id", group_id).execute()
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, f"update group {group_id}")
+
+    if "name" in changes and changes["name"] != group["name"]:
+        try:
+            supabase.table("calendars").update({"name": changes["name"]}).eq("group_id", group_id).execute()
+        except Exception as e:
+            return handle_db_error(e, f"rename calendar for group {group_id}")
 
     cal = fetch_group_calendar(group_id)
 
     return {
         "group": {
-            **(res.data[0] if res.data else {**group, "name": name}),
+            **(res.data[0] if res.data else {**group, **changes}),
             "calendar_id": cal["id"] if cal else None,
         },
         "calendar": cal,
         "message": "Group updated successfully",
     }, 200
 
+
 @groups.delete("/<group_id>")
 @auth_required
 def delete_group(group_id):
     """Delete a group - creator/admin only."""
-    if not is_uuid(group_id):
-        return {"error": "Invalid group ID"}, 400
+    group, error = load_group(group_id)
+    if error:
+        return error
 
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
-
-    is_creator = (group.get("created_by") == g.current_user.id)
-    is_admin = is_group_admin(group_id, g.current_user.id)
-    if not (is_creator or is_admin):
-        return {"error": "Forbidden: Only group creator or admin can delete the group"}, 403
+    is_creator = group.get("created_by") == g.current_user.id
+    if not (is_creator or is_group_admin(group_id, g.current_user.id)):
+        return {"error": f"you must be the creator or an admin of group {group_id} to delete it"}, 403
 
     try:
         supabase.table("groups").delete().eq("id", group_id).execute()
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, f"delete group {group_id}")
 
     return {"message": "Group deleted successfully"}, 200
 
@@ -238,79 +332,67 @@ def delete_group(group_id):
 @auth_required
 def get_group_members(group_id):
     """List all members and their roles in a group."""
-    if not is_uuid(group_id):
-        return {"error": "Invalid group ID"}, 400
+    group, error = load_group(group_id)
+    if error:
+        return error
 
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
-
-    current_membership = get_group_membership(group_id, g.current_user.id)
-    if not current_membership:
-        return {"error": "Forbidden: You are not a member of this group"}, 403
+    if not get_group_membership(group_id, g.current_user.id):
+        return not_member(group_id, "list its members")
 
     try:
         res = (
             supabase.table("group_members")
-            .select("group_id, user_id, role, joined_at, profiles(id, username, name)")
+            .select(MEMBER_SELECT)
             .eq("group_id", group_id)
             .order("joined_at")
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "select group_members")
 
-    members = []
-    for row in res.data or []:
-        profile = row.get("profiles") or {}
-        members.append({
-            "user_id": row["user_id"],
-            "role": row["role"],
-            "joined_at": row.get("joined_at"),
-            "username": profile.get("username"),
-            "name": profile.get("name"),
-        })
-
-    return {"members": members}, 200
+    return {"members": [format_member(row) for row in res.data or []]}, 200
 
 
 @groups.post("/<group_id>/members")
 @auth_required
 def add_group_member(group_id):
     """Add a user to the group - admin only."""
-    if not is_uuid(group_id):
-        return {"error": "Invalid group ID"}, 400
-
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
+    group, error = load_group(group_id)
+    if error:
+        return error
 
     if not is_group_admin(group_id, g.current_user.id):
-        return {"error": "Forbidden: Admin privileges required"}, 403
+        return not_admin(group_id, "add members")
 
-    data = request.get_json(silent=True) or {}
+    data, error = json_body()
+    if error:
+        return error
+
     user_id = data.get("user_id")
     if not user_id:
-        return {"error": "user_id is required"}, 400
+        return {"error": "user_id in request body is required"}, 400
     if not is_uuid(user_id):
-        return {"error": "Invalid user ID"}, 400
+        return invalid_uuid("user_id", user_id, "request body")
 
     role = data.get("role", "member")
-    if role not in ("admin", "member"):
-        return {"error": "Role must be 'admin' or 'member'"}, 400
+    if role not in ROLES:
+        return {"error": f"role in request body must be 'admin' or 'member', got '{role}'"}, 400
 
-    user_res = (
-        supabase.table("profiles")
-        .select("id, username, name")
-        .eq("id", user_id)
-        .limit(1)
-        .execute()
-    )
+    try:
+        user_res = (
+            supabase.table("profiles")
+            .select("id, username, name")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception as e:
+        return handle_db_error(e, "select profile to add")
     if not user_res.data:
-        return {"error": "User not found"}, 404
+        return {"error": f"user {user_id} not found"}, 404
 
     if get_group_membership(group_id, user_id):
-        return {"error": "User is already a member of this group"}, 409
+        return {"error": f"user {user_id} is already a member of group {group_id}"}, 409
 
     try:
         insert_res = (
@@ -323,18 +405,13 @@ def add_group_member(group_id):
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "insert into group_members")
 
     member_row = insert_res.data[0] if insert_res.data else {"group_id": group_id, "user_id": user_id, "role": role}
-    user_profile = user_res.data[0]
     return {
         "member": {
             "group_id": group_id,
-            "user_id": user_id,
-            "role": member_row.get("role", role),
-            "joined_at": member_row.get("joined_at"),
-            "username": user_profile.get("username"),
-            "name": user_profile.get("name"),
+            **format_member({**member_row, "profiles": user_res.data[0]}),
         },
         "message": "Member added successfully",
     }, 201
@@ -344,36 +421,29 @@ def add_group_member(group_id):
 @auth_required
 def update_group_member_role(group_id, user_id):
     """Promote or demote a member's role (admin vs member) - admin only."""
-    if not is_uuid(group_id) or not is_uuid(user_id):
-        return {"error": "Invalid ID format"}, 400
-
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
+    group, error = load_group(group_id)
+    if error:
+        return error
+    if not is_uuid(user_id):
+        return invalid_uuid("user_id", user_id)
 
     if not is_group_admin(group_id, g.current_user.id):
-        return {"error": "Forbidden: Admin privileges required"}, 403
+        return not_admin(group_id, "change member roles")
 
-    data = request.get_json(silent=True) or {}
+    data, error = json_body()
+    if error:
+        return error
+
     role = data.get("role")
-    if role not in ("admin", "member"):
-        return {"error": "Role must be 'admin' or 'member'"}, 400
+    if role not in ROLES:
+        return {"error": f"role in request body must be 'admin' or 'member', got '{role}'"}, 400
 
     target_membership = get_group_membership(group_id, user_id)
     if not target_membership:
-        return {"error": "Member not found in group"}, 404
+        return {"error": f"user {user_id} is not a member of group {group_id}"}, 404
 
-    # Prevent demoting the only admin
-    if target_membership.get("role") == "admin" and role == "member":
-        admins = (
-            supabase.table("group_members")
-            .select("user_id")
-            .eq("group_id", group_id)
-            .eq("role", "admin")
-            .execute()
-        )
-        if len(admins.data or []) <= 1:
-            return {"error": "Cannot demote the only admin of the group"}, 400
+    if target_membership.get("role") == "admin" and role == "member" and count_admins(group_id) <= 1:
+        return {"error": f"cannot demote user {user_id}: they are the only admin of group {group_id}; promote another member first"}, 400
 
     try:
         update_res = (
@@ -384,7 +454,7 @@ def update_group_member_role(group_id, user_id):
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "update group_members role")
 
     member_row = update_res.data[0] if update_res.data else target_membership
     return {
@@ -397,46 +467,36 @@ def update_group_member_role(group_id, user_id):
 @auth_required
 def remove_group_member(group_id, user_id):
     """Remove a member from the group (admin) or leave the group (self)."""
-    if not is_uuid(group_id) or not is_uuid(user_id):
-        return {"error": "Invalid ID format"}, 400
-
-    group = fetch_group(group_id)
-    if not group:
-        return {"error": "Group not found"}, 404
+    group, error = load_group(group_id)
+    if error:
+        return error
+    if not is_uuid(user_id):
+        return invalid_uuid("user_id", user_id)
 
     target_membership = get_group_membership(group_id, user_id)
     if not target_membership:
-        return {"error": "Member not found in group"}, 404
+        return {"error": f"user {user_id} is not a member of group {group_id}"}, 404
 
-    is_self = (g.current_user.id == user_id)
-    is_admin = is_group_admin(group_id, g.current_user.id)
-    if not (is_self or is_admin):
-        return {"error": "Forbidden: You can only remove yourself or you must be an admin"}, 403
+    is_self = g.current_user.id == user_id
+    if not (is_self or is_group_admin(group_id, g.current_user.id)):
+        return {"error": f"you can only remove yourself, or you must be an admin of group {group_id} to remove others"}, 403
 
-    # If an admin is leaving or being removed, ensure another admin remains if other members exist
-    if target_membership.get("role") == "admin":
-        admins = (
+    # an admin can't leave others stranded without one
+    if target_membership.get("role") == "admin" and count_admins(group_id) <= 1:
+        all_members = (
             supabase.table("group_members")
             .select("user_id")
             .eq("group_id", group_id)
-            .eq("role", "admin")
             .execute()
         )
-        if len(admins.data or []) <= 1:
-            all_members = (
-                supabase.table("group_members")
-                .select("user_id")
-                .eq("group_id", group_id)
-                .execute()
-            )
-            if len(all_members.data or []) > 1:
-                return {
-                    "error": "Cannot remove the only admin while other members remain. Promote another admin first."
-                }, 400
+        if len(all_members.data or []) > 1:
+            return {
+                "error": f"cannot remove user {user_id}: they are the only admin of group {group_id} and other members remain; promote another admin first"
+            }, 400
 
     try:
         supabase.table("group_members").delete().eq("group_id", group_id).eq("user_id", user_id).execute()
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "delete from group_members")
 
     return {"message": "Member removed from group successfully"}, 200

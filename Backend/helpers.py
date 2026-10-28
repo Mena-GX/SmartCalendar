@@ -70,6 +70,10 @@ def is_uuid(value):
     except ValueError:
         return False
 
+def invalid_uuid(name, value, where="URL"):
+    """Returns a 400 response naming the bad id, where it was sent, and what was received."""
+    return {"error": f"{name} in {where} must be a UUID, got '{value}'"}, 400
+
 def fetch_owned_calendar(calendar_id, user_id):
     """Fetches a calendar row if owned by user_id, else returns None."""
     if not is_uuid(calendar_id):
@@ -105,7 +109,7 @@ def fetch_group(group_id):
         return None
     res = (
         supabase.table("groups")
-        .select("id, created_by, name, created_at")
+        .select("id, created_by, name, description, created_at")
         .eq("id", group_id)
         .limit(1)
         .execute()
@@ -190,10 +194,22 @@ def can_access_calendar(calendar_id, user_id):
     return bool(fetch_accessible_calendar(calendar_id, user_id))
 
 
+def accessible_calendar_ids(user_id):
+    """ids of the user's own calendars plus the calendars of every group they belong to."""
+    own = supabase.table("calendars").select("id").eq("user_id", user_id).execute()
+    memberships = supabase.table("group_members").select("group_id").eq("user_id", user_id).execute()
+    ids = [row["id"] for row in own.data or []]
+    group_ids = [row["group_id"] for row in memberships.data or []]
+    if group_ids:
+        shared = supabase.table("calendars").select("id").in_("group_id", group_ids).execute()
+        ids += [row["id"] for row in shared.data or []]
+    return ids
+
+
 PRIVACY_LEVELS = ("details", "category", "busy", "private")
 
 
-def handle_db_error(e: Exception) -> Tuple[Dict[str, Any], int]:
+def handle_db_error(e: Exception, action: Optional[str] = None) -> Tuple[Dict[str, Any], int]:
     """
     Translates database, PostgREST, and auth exceptions into accurate HTTP status codes:
     - 409 Conflict: Unique constraint violations (code 23505).
@@ -203,7 +219,17 @@ def handle_db_error(e: Exception) -> Tuple[Dict[str, Any], int]:
     - 504 Gateway Timeout: Statement timeout (code 57014).
     - 4xx/5xx: Upstream AuthApiError uses e.status.
     - 500 Internal Server Error: Database connection drops, network errors, unexpected crashes.
+
+    action (e.g. "insert into group_members") is prefixed to the message so the
+    caller can see which query failed.
     """
+    body, status = _translate_db_error(e)
+    if action:
+        body["error"] = f"failed to {action}: {body['error']}"
+    return body, status
+
+
+def _translate_db_error(e: Exception) -> Tuple[Dict[str, Any], int]:
     logger.error("Database/backend error encountered: %s", e, exc_info=True)
 
     if isinstance(e, PostgrestAPIError):

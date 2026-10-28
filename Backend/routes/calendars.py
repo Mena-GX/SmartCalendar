@@ -9,6 +9,7 @@ from helpers import (
     get_personal_calendar_id,
     is_uuid,
     fetch_owned_calendar,
+    accessible_calendar_ids,
     PRIVACY_LEVELS,
     handle_db_error,
 )
@@ -17,10 +18,6 @@ calendars = Blueprint("calendars", __name__)
 
 CALENDAR_SELECT = "*"
 EDITABLE_FIELDS = ("name", "is_favorite", "visibility", "default_privacy", "source", "sync_url")
-
-
-def owned_calendars_query(userId):
-    return supabase.table("calendars").select(CALENDAR_SELECT).eq("user_id", userId)
 
 
 def validate_calendar(calendar):
@@ -141,12 +138,18 @@ def sync_calendar_events(calendar_id, feed_url, default_color="#3B82F6"):
 @calendars.get('/')
 @auth_required
 def view_calendars():
-    query = owned_calendars_query(g.current_user.id)
-
+    # own calendars plus the calendars of every group the user is in
     try:
-        result = query.order("created_at").execute()
+        ids = accessible_calendar_ids(g.current_user.id)
+        result = (
+            supabase.table("calendars")
+            .select(CALENDAR_SELECT)
+            .in_("id", ids)
+            .order("created_at")
+            .execute()
+        )
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, "select calendars for the current user")
     return {"calendars": result.data}, 200
 
 
