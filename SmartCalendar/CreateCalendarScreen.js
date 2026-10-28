@@ -21,7 +21,7 @@ export default function CreateCalendarScreen({navigation, route}){
     const [selectedColor, setSelectedColor] = useState('#4f46e5');
     const { addCalendar } = useCalendar();
 
-    const handleCreateCalendar = () => {
+    const handleCreateCalendar = async () => {
         const trimmedName = calendarName.trim();
 
         if(!trimmedName){
@@ -32,14 +32,18 @@ export default function CreateCalendarScreen({navigation, route}){
             return;
         }
 
-        addCalendar({
-            id: `calendar-${Date.now()}`,
-            name: trimmedName,
-            color: selectedColor,
-            type: 'personal',
-        });
+        try {
+            await addCalendar({
+                id: `calendar-${Date.now()}`,
+                name: trimmedName,
+                color: selectedColor,
+                type: 'personal',
+            });
 
-        navigation.goBack();
+            navigation.goBack();
+        } catch (error) {
+            Alert.alert('Could Not Create Calendar', error.message || 'Please try again.');
+        }
     };
 
     return(

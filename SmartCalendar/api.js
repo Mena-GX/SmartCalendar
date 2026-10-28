@@ -162,3 +162,76 @@ export async function searchUsers(query, groupId) {
   const data = await apiFetch(`/users/?${params}`);
   return data.users;
 }
+
+export function fromApiCalendar(row, fallbackColor) {
+  const isPersonalSentinel = row.name === 'Personal' && !row.group_id;
+  const isGroup = Boolean(row.group_id);
+  return {
+    id: isPersonalSentinel ? 'personal' : String(row.id),
+    backendId: String(row.id),
+    name: row.name,
+    color: fallbackColor || (isPersonalSentinel ? '#808080' : '#4F46E5'),
+    type: isGroup ? 'group' : 'personal',
+    groupId: row.group_id ? String(row.group_id) : null,
+    isFavorite: row.is_favorite ?? false,
+    visibility: row.visibility || 'private',
+    defaultPrivacy: row.default_privacy || 'busy',
+    source: row.source || 'local',
+    syncUrl: row.sync_url || null,
+    lastSyncedAt: row.last_synced_at || null,
+  };
+}
+
+export function toApiCalendar(calendar) {
+  const body = {};
+  if (calendar.name !== undefined) body.name = calendar.name.trim();
+  if (calendar.isFavorite !== undefined) body.is_favorite = calendar.isFavorite;
+  if (calendar.visibility !== undefined) body.visibility = calendar.visibility;
+  if (calendar.defaultPrivacy !== undefined) body.default_privacy = calendar.defaultPrivacy;
+  if (calendar.source !== undefined) body.source = calendar.source;
+  if (calendar.syncUrl !== undefined) body.sync_url = calendar.syncUrl;
+  return body;
+}
+
+export async function fetchCalendars() {
+  const data = await apiFetch('/calendars/');
+  return data.calendars || [];
+}
+
+export async function createCalendarApi(calendar) {
+  const data = await apiFetch('/calendars/', {
+    method: 'POST',
+    body: toApiCalendar(calendar),
+  });
+  return data.calendar;
+}
+
+export async function updateCalendarApi(calendarId, updates) {
+  const data = await apiFetch(`/calendars/${calendarId}`, {
+    method: 'PUT',
+    body: toApiCalendar(updates),
+  });
+  return data.calendar;
+}
+
+export async function deleteCalendarApi(calendarId) {
+  return await apiFetch(`/calendars/${calendarId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function importCalendarApi({ url, name, color }) {
+  const data = await apiFetch('/calendars/import', {
+    method: 'POST',
+    body: { url, name, color },
+  });
+  return data;
+}
+
+export async function syncCalendarApi(calendarId) {
+  const data = await apiFetch(`/calendars/${calendarId}/sync`, {
+    method: 'POST',
+  });
+  return data;
+}
+

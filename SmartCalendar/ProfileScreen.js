@@ -6,7 +6,7 @@ import { useAuth } from './AuthContext';
 import { useFriends } from './FriendsContext';
 
 export default function ProfileScreen({navigation}){
-    const { user, signOut } = useAuth();
+    const { user, signOut, deleteAccount } = useAuth();
     const { friends } = useFriends();
 
     const handleDeleteAccount = () => {
@@ -25,8 +25,16 @@ export default function ProfileScreen({navigation}){
                 {
                     text: 'Delete',
                     style: 'destructive',
-                    onPress: () => {
-                        signOut();
+                    onPress: async () => {
+                        try {
+                            if (deleteAccount) {
+                                await deleteAccount();
+                            } else {
+                                await signOut();
+                            }
+                        } catch (error) {
+                            Alert.alert('Could Not Delete Account', error.message || 'Please try again.');
+                        }
                     },
                 },
             ],

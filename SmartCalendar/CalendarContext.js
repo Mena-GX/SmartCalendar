@@ -8,7 +8,18 @@ import React, {
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from './AuthContext';
-import { apiFetch, fromApiGroup, fromApiMember } from './api';
+import {
+    apiFetch,
+    fromApiGroup,
+    fromApiMember,
+    fromApiCalendar,
+    fetchCalendars,
+    createCalendarApi,
+    updateCalendarApi,
+    deleteCalendarApi,
+    importCalendarApi,
+    syncCalendarApi,
+} from './api';
 
 const CalendarContext = createContext(null);
 // Local storage for development and guest-mode calendars
@@ -159,20 +170,59 @@ export function CalendarProvider({children}){
 
     }, [calendars, groups, selectedCalendarIds, loaded]);
 
-    const addCalendar = (calendar) => {
+    const addCalendar = async (calendar) => {
+        let newCalendar = {
+            id: calendar.id || `calendar-${Date.now()}`,
+            name: calendar.name,
+            color: calendar.color || generateRandomColor(),
+            type: calendar.type || 'personal',
+            groupId: calendar.groupId || null,
+        };
+
+        if (user) {
+            try {
+                const body = {
+                    name: calendar.name,
+                };
+                if (calendar.defaultPrivacy) body.default_privacy = calendar.defaultPrivacy;
+                if (calendar.visibility) body.visibility = calendar.visibility;
+                if (calendar.source) body.source = calendar.source;
+
+                const serverCal = await createCalendarApi(body);
+                newCalendar = {
+                    ...newCalendar,
+                    id: String(serverCal.id),
+                    backendId: String(serverCal.id),
+                    name: serverCal.name,
+                    color: calendar.color || generateRandomColor(),
+                    type: 'personal',
+                    groupId: null,
+                    isFavorite: serverCal.is_favorite ?? false,
+                    visibility: serverCal.visibility || 'private',
+                    defaultPrivacy: serverCal.default_privacy || 'busy',
+                    source: serverCal.source || 'local',
+                };
+            } catch (error) {
+                console.error('Failed to create calendar on backend:', error);
+                throw error;
+            }
+        }
+
         setCalendars((previous) => {
-            if(previous.some((item) => String(item.id) === String(calendar.id))) {
+            if(previous.some((item) => String(item.id) === String(newCalendar.id))) {
                 return previous;
             }
 
-            return [...previous, calendar];
+            return [...previous, newCalendar];
         });
 
         setSelectedCalendarIds((previous) =>
-            previous.includes(calendar.id)
+            previous.includes(newCalendar.id)
                 ? previous
-                : [...previous, calendar.id]
+                : [...previous, newCalendar.id]
         );
+
+        return newCalendar;
     };
 
    // Create a group and assign a random color to its creator
@@ -294,6 +344,77 @@ const addGroup = (group) => {
         ]);
     }, []);
 
+    // Merge calendars from the backend into local state
+    const mergeServerCalendars = useCallback((serverCalendars) => {
+        const existingCalendars = calendarsRef.current;
+        const knownIds = new Set(existingCalendars.map((c) => String(c.id)));
+
+        const mappedCalendars = serverCalendars.map((serverCal) => {
+            const isPersonalSentinel = serverCal.name === 'Personal' && !serverCal.group_id;
+            const targetId = isPersonalSentinel ? 'personal' : String(serverCal.id);
+            const existing = existingCalendars.find(
+                (c) => String(c.id) === targetId || String(c.backendId) === String(serverCal.id)
+            );
+
+            return {
+                id: targetId,
+                backendId: String(serverCal.id),
+                name: serverCal.name,
+                color: existing?.color || (isPersonalSentinel ? '#808080' : generateRandomColor()),
+                type: serverCal.group_id ? 'group' : 'personal',
+                groupId: serverCal.group_id ? String(serverCal.group_id) : null,
+                isFavorite: serverCal.is_favorite ?? false,
+                visibility: serverCal.visibility || 'private',
+                defaultPrivacy: serverCal.default_privacy || 'busy',
+                source: serverCal.source || 'local',
+                syncUrl: serverCal.sync_url || null,
+                lastSyncedAt: serverCal.last_synced_at || null,
+            };
+        });
+
+        // Ensure at least the Personal calendar exists
+        if (!mappedCalendars.some((c) => c.id === 'personal')) {
+            const existingPersonal = existingCalendars.find((c) => c.id === 'personal');
+            mappedCalendars.unshift(existingPersonal || {
+                id: 'personal',
+                name: 'Personal',
+                color: '#808080',
+                type: 'personal',
+                groupId: null,
+            });
+        }
+
+        setCalendars((previous) => {
+            const previousGroupCalendars = previous.filter((c) => c.type === 'group');
+            const merged = [...mappedCalendars];
+            for (const prevGroupCal of previousGroupCalendars) {
+                if (!merged.some((c) => String(c.id) === String(prevGroupCal.id) || (prevGroupCal.groupId && String(c.groupId) === String(prevGroupCal.groupId)))) {
+                    merged.push(prevGroupCal);
+                }
+            }
+            return merged;
+        });
+
+        setSelectedCalendarIds((previous) => [
+            ...previous,
+            ...mappedCalendars
+                .map((c) => c.id)
+                .filter((id) => !knownIds.has(String(id)) && !previous.includes(id)),
+        ]);
+    }, []);
+
+    // Load the signed-in user's calendars from the backend
+    const refreshCalendars = useCallback(async () => {
+        if (!user) return;
+
+        try {
+            const serverCalendars = await fetchCalendars();
+            mergeServerCalendars(serverCalendars);
+        } catch (error) {
+            console.error('Failed to load calendars:', error.message);
+        }
+    }, [user, mergeServerCalendars]);
+
     // Load the signed-in user's groups from the backend
     const refreshGroups = useCallback(async () => {
         if (!user) return;
@@ -306,12 +427,15 @@ const addGroup = (group) => {
         }
     }, [user, mergeServerGroups]);
 
-    // Wait for saved data first so it doesn't overwrite the fresh groups
+    // Wait for saved data first so it doesn't overwrite the fresh calendars & groups
     useEffect(() => {
         if (loaded) {
-            refreshGroups();
+            if (user) {
+                refreshCalendars();
+                refreshGroups();
+            }
         }
-    }, [loaded, refreshGroups]);
+    }, [loaded, user, refreshCalendars, refreshGroups]);
 
     // Create a group on the backend, or locally in guest mode
     const createGroup = async ({ name, description }) => {
@@ -509,15 +633,56 @@ const addGroup = (group) => {
         );
     };
 
-    const deleteCalendars = (calendarIds) => {
+    const updateCalendar = async (calendarId, updates) => {
+        const target = calendarsRef.current.find(
+            (c) => String(c.id) === String(calendarId) || String(c.backendId) === String(calendarId)
+        );
+        const backendId = target?.backendId || (target?.id !== 'personal' ? target?.id : null);
+
+        if (user && backendId) {
+            try {
+                await updateCalendarApi(backendId, updates);
+            } catch (error) {
+                console.error(`Failed to update calendar ${backendId}:`, error.message);
+                throw error;
+            }
+        }
+
+        setCalendars((previous) =>
+            previous.map((c) =>
+                String(c.id) === String(calendarId) || String(c.backendId) === String(calendarId)
+                    ? { ...c, ...updates }
+                    : c
+            )
+        );
+    };
+
+    const deleteCalendars = async (calendarIds) => {
         const idsToDelete = new Set(calendarIds.map(String));
+
+        if (user) {
+            for (const cal of calendarsRef.current) {
+                if (idsToDelete.has(String(cal.id)) && cal.type === 'personal') {
+                    const backendId = cal.backendId || (cal.id !== 'personal' ? cal.id : null);
+                    // Do not delete root personal calendar on backend
+                    if (backendId && cal.id !== 'personal') {
+                        try {
+                            await deleteCalendarApi(backendId);
+                        } catch (error) {
+                            console.error(`Failed to delete calendar ${backendId}:`, error.message);
+                        }
+                    }
+                }
+            }
+        }
 
         setCalendars((previous) =>
             previous.filter(
                 (calendar) => 
                     !(
                         idsToDelete.has(String(calendar.id)) &&
-                        calendar.type === 'personal'
+                        calendar.type === 'personal' &&
+                        calendar.id !== 'personal'
                     )
             )
         );
@@ -525,6 +690,55 @@ const addGroup = (group) => {
         setSelectedCalendarIds((previous) =>
             previous.filter((id) => !idsToDelete.has(String(id)))
         );
+    };
+
+    const importCalendar = async ({ url, name, color }) => {
+        if (!user) {
+            throw new Error('You must be logged in to import an external calendar.');
+        }
+
+        const data = await importCalendarApi({ url, name, color });
+        const created = data.calendar;
+        const newCal = {
+            id: String(created.id),
+            backendId: String(created.id),
+            name: created.name,
+            color: color || '#3B82F6',
+            type: 'personal',
+            groupId: null,
+            source: created.source || 'ics_feed',
+            syncUrl: created.sync_url || url,
+            lastSyncedAt: created.last_synced_at || new Date().toISOString(),
+        };
+
+        setCalendars((previous) => [...previous, newCal]);
+        setSelectedCalendarIds((previous) => [...previous, newCal.id]);
+
+        return { ...data, calendar: newCal };
+    };
+
+    const syncCalendar = async (calendarId) => {
+        const target = calendarsRef.current.find(
+            (c) => String(c.id) === String(calendarId) || String(c.backendId) === String(calendarId)
+        );
+        const backendId = target?.backendId || (target?.id !== 'personal' ? target?.id : null);
+
+        if (!user || !backendId) {
+            throw new Error('Cannot sync this calendar.');
+        }
+
+        const data = await syncCalendarApi(backendId);
+
+        const nowIso = new Date().toISOString();
+        setCalendars((previous) =>
+            previous.map((c) =>
+                String(c.id) === String(calendarId) || String(c.backendId) === String(calendarId)
+                    ? { ...c, lastSyncedAt: nowIso }
+                    : c
+            )
+        );
+
+        return data;
     };
 
     // Wait until saved data is restored
@@ -537,6 +751,11 @@ const addGroup = (group) => {
             value={{
                 calendars, 
                 addCalendar,
+                updateCalendar,
+                deleteCalendars,
+                importCalendar,
+                syncCalendar,
+                refreshCalendars,
                 groups,
                 addGroup,
                 createGroup,
@@ -547,7 +766,7 @@ const addGroup = (group) => {
                 addGroupCalendar,
                 selectedCalendarIds, 
                 toggleCalendar,
-                deleteCalendars}}
+            }}
         >
             {children}
         </CalendarContext.Provider>
