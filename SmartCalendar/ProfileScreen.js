@@ -1,6 +1,8 @@
 import { StyleSheet, Text, View, Pressable, Image, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Entypo from '@expo/vector-icons/Entypo';
+import * as ImagePicker from 'expo-image-picker';
+import { useState  } from 'react';
 
 import { useAuth } from './AuthContext';
 import { useFriends } from './FriendsContext';
@@ -8,6 +10,39 @@ import { useFriends } from './FriendsContext';
 export default function ProfileScreen({navigation}){
     const { user, signOut, deleteAccount } = useAuth();
     const { friends } = useFriends();
+
+    const [profileImage, setProfileImage] = useState(null);
+
+    const handleChooseProfilePicture = async () => {
+        try {
+            const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+            if (!permissionResult.granted){
+                Alert.alert(
+                    'Permission Required',
+                    'Please allow SmartCalendar to access your photos to select a profile picture.'
+                );
+                return;
+            }
+
+            const result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ['images'],
+                allowsEditing: true,
+                aspect: [1,1],
+                quality: 0.8,
+            });
+
+            if (!result.canceled && result.assets?.length > 0){
+                setProfileImage(result.assets[0].uri);
+            }
+
+        } catch (error) {
+            Alert.alert(
+                'Unable to Select Image',
+                error.message || 'Please try again.'
+            );
+        }
+    };
 
     const handleDeleteAccount = () => {
         Alert.alert(
@@ -63,12 +98,31 @@ export default function ProfileScreen({navigation}){
                 </Pressable>
             </View>
 
-            <View style={styles.profilePicture}>
+            <Pressable
+            style={styles.profilePicture}
+            onPress={handleChooseProfilePicture}
+            accessibilityRole='button'
+            accessibilityLabel='Choose profile picture'
+            accessibilityHint='Opens your photo library to select a new profile picture'
+            >
                 <Image
-                    source={require('./default_profile_image.png')}
+                    source={
+                        profileImage
+                        ? {uri: profileImage}
+                        : require('./default_profile_image.png')
+                    }
                     style={styles.image}
+                    resizeMode='cover'
                 />
-            </View>
+
+                {/* <View style={styles.cameraIcon}>
+                    <Ionicons
+                        name="camera"
+                        size={20}
+                        color="#fff"
+                    />
+                </View> */}
+            </Pressable>
 
             <Text style={styles.nameText}>{user?.name}</Text>
 
@@ -175,10 +229,33 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
 
+  profilePicture: {
+    marginTop: 80,
+    marginBottom: 15,
+    overflow: 'hidden',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    alignSelf: 'center',
+  },
+
   image: {
     width: '100%',
     height:'100%',
-    objectFit: 'fill',
+  },
+
+  cameraIcon: {
+    position: 'absolute',
+    bottom: 5,
+    right: 5,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#29778d0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#fff',
   },
 
   line: {
