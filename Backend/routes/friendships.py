@@ -1,77 +1,145 @@
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, is_uuid, fetch_friendship
+from helpers import supabase, auth_required, is_uuid, fetch_friendship, handle_db_error
 
 friendships = Blueprint("friendships", __name__)
 
 @friendships.get('/')
 @auth_required
 def get_friends():
-    """List all accepted friends of the current user."""
+    """List all accepted friends of the current user, including friend profiles."""
     user_id = g.current_user.id
     try:
         res = (
             supabase.table("friendships")
-            .select("id, sender_id, receiver_id, status, created_at")
+            .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username), receiver:profiles!receiver_id(id, name, username)")
             .eq("status", "accepted")
             .or_(f"sender_id.eq.{user_id},receiver_id.eq.{user_id}")
-            .order("created_at", True)
+            .order("created_at", desc=True)
             .execute()
         )
     except Exception as e:
-        return {"error":str(e)}, 500
+        return handle_db_error(e, "select friends")
 
-    return {"friendships": res.data}, 200
+    friendships_data = []
+    for row in res.data or []:
+        is_sender = str(row.get("sender_id")) == str(user_id)
+        friend_profile = row.get("receiver") if is_sender else row.get("sender")
+        friendships_data.append({
+            "id": row["id"],
+            "friendship_id": row["id"],
+            "sender_id": row["sender_id"],
+            "receiver_id": row["receiver_id"],
+            "status": row["status"],
+            "created_at": row.get("created_at"),
+            "friend": friend_profile or {},
+        })
+
+    return {"friendships": friendships_data}, 200
 
 @friendships.get('/requests')
 @auth_required
 def get_friend_requests():
-    """List pending incoming (and optionally outgoing) friend requests."""
+    """List pending incoming friend requests with sender profile."""
     user_id = g.current_user.id
     try:
         res = (
             supabase.table("friendships")
-            .select("id, sender_id, receiver_id, status, created_at")
+            .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username)")
             .eq("status", "pending")
             .eq("receiver_id", user_id)
-            .order("created_at", True)
+            .order("created_at", desc=True)
             .execute()
         )
     except Exception as e:
-        return {"error":str(e)}, 500
+        return handle_db_error(e, "select friend requests")
 
-    return {"friendships": res.data}, 200
+    requests_data = []
+    for row in res.data or []:
+        requests_data.append({
+            **row,
+            "sender": row.get("sender") or {},
+        })
+
+    return {"friendships": requests_data}, 200
 
 
 @friendships.post('/')
 @auth_required
 def send_friend_request():
-    """Send a new friend request to another user by user_id or username."""
+    """Send a new friend request or establish friendship with another user."""
     data = request.get_json(silent=True) or {}
-    receiver_id = data.get("receiver_id") or False
+    receiver_id = data.get("receiver_id")
     if not receiver_id:
-        return {"error":"Recipient ID is required"}, 400
+        return {"error": "Recipient ID is required"}, 400
+
+    if not is_uuid(receiver_id):
+        return {"error": "Invalid recipient ID format"}, 400
 
     user_id = g.current_user.id
+    if str(user_id) == str(receiver_id):
+        return {"error": "You cannot friend yourself"}, 400
+
+    status = data.get("status", "pending")
+    if status not in ("pending", "accepted"):
+        status = "pending"
+
+    # Check if a friendship already exists between these two users
+    try:
+        existing = (
+            supabase.table("friendships")
+            .select("id, sender_id, receiver_id, status")
+            .or_(
+                f"and(sender_id.eq.{user_id},receiver_id.eq.{receiver_id}),"
+                f"and(sender_id.eq.{receiver_id},receiver_id.eq.{user_id})"
+            )
+            .limit(1)
+            .execute()
+        )
+        if existing.data:
+            existing_row = existing.data[0]
+            if existing_row["status"] == "accepted":
+                return {
+                    "friendship": existing_row,
+                    "message": "Already friends",
+                }, 200
+            elif str(existing_row["sender_id"]) == str(receiver_id):
+                # Reciprocal request: other user had already requested friendship with current user,
+                # so this mutually confirms/accepts it!
+                updated = (
+                    supabase.table("friendships")
+                    .update({"status": "accepted"})
+                    .eq("id", existing_row["id"])
+                    .execute()
+                )
+                return {
+                    "friendship": updated.data[0] if updated.data else {**existing_row, "status": "accepted"},
+                    "message": "Friendship accepted successfully",
+                }, 200
+            else:
+                return {
+                    "friendship": existing_row,
+                    "message": "Friend request already sent",
+                }, 200
+    except Exception as e:
+        pass
 
     new_friend_request = {
         "sender_id": user_id,
         "receiver_id": receiver_id,
-        "status": "pending"
+        "status": status,
     }
 
     try:
         res = supabase.table("friendships").insert(new_friend_request).execute()
     except Exception as e:
-        return {"error":str(e)}, 500
+        return handle_db_error(e, "create friendship")
 
     if not res.data:
-        return {"error":"Failed to send friend request"}, 500
+        return {"error": "Failed to send friend request"}, 500
 
     created_friendship_request = res.data[0]
     return {
-        "friendship": {
-            **created_friendship_request
-        },
+        "friendship": created_friendship_request,
         "message": "Friendship created successfully",
     }, 201
 
@@ -80,34 +148,34 @@ def send_friend_request():
 def respond_to_friend_request(friendship_id):
     """Accept or reject a received friend request."""
     if not is_uuid(friendship_id):
-        return {"error":"Invaid friendship id"}, 400
+        return {"error": "Invalid friendship id"}, 400
 
     data = request.get_json(silent=True) or {}
     accept_or_deny = data.get("accepted")
     if not isinstance(accept_or_deny, bool):
-        return {"error":"Accepted must be a boolean"}, 400
+        return {"error": "Accepted must be a boolean"}, 400
 
     user_id = g.current_user.id
     try:
         friendship = fetch_friendship(friendship_id)
     except Exception as e:
-        return {"error":str(e)}, 500
+        return handle_db_error(e, "fetch friendship")
 
     if not friendship:
-        return {"error":"Friendship not found"}, 404
+        return {"error": "Friendship not found"}, 404
 
-    if not friendship["receiver_id"] == user_id:
-        return {"error":"User is not the receiver of this request"}, 403
+    if str(friendship.get("receiver_id")) != str(user_id):
+        return {"error": "User is not the receiver of this request"}, 403
 
-    if friendship["status"] != "pending":
-        return {"error":"Request is not pending."}, 400
+    if friendship.get("status") != "pending":
+        return {"error": "Request is not pending."}, 400
 
     status_string = "accepted" if accept_or_deny else "rejected"
 
     try:
         res = supabase.table("friendships").update({"status": status_string}).eq("id", friendship_id).execute()
     except Exception as e:
-        return {"error":str(e)}, 500
+        return handle_db_error(e, "update friendship")
 
     return {
         "friendship": res.data[0] if res.data else {**friendship, "status": status_string},
@@ -117,36 +185,56 @@ def respond_to_friend_request(friendship_id):
 @friendships.delete('/<friendship_id>')
 @auth_required
 def remove_friendship(friendship_id):
-    """Unfriend a user or cancel a sent friend request."""
+    """Unfriend a user or cancel a sent friend request (accepts friendship ID or friend user ID)."""
     if not is_uuid(friendship_id):
-        return {"error":"Invalid friendship id"}, 400
+        return {"error": "Invalid friendship id"}, 400
 
+    user_id = g.current_user.id
     try:
         friendship = fetch_friendship(friendship_id)
-    except Exception as e:
-        return {"error":str(e)}, 500
+    except Exception:
+        friendship = None
+
+    if not friendship:
+        # Check if friendship_id was passed as the friend's user_id
+        try:
+            res = (
+                supabase.table("friendships")
+                .select("id, sender_id, receiver_id, status, created_at")
+                .or_(
+                    f"and(sender_id.eq.{user_id},receiver_id.eq.{friendship_id}),"
+                    f"and(sender_id.eq.{friendship_id},receiver_id.eq.{user_id})"
+                )
+                .limit(1)
+                .execute()
+            )
+            if res.data:
+                friendship = res.data[0]
+                friendship_id = friendship["id"]
+        except Exception as e:
+            return handle_db_error(e, "find friendship")
 
     if not friendship:
         return {"error": "Friendship not found"}, 404
 
-    is_sender = (friendship.get("sender_id") == g.current_user.id)
-    is_receiver = (friendship.get("receiver_id") == g.current_user.id)
+    is_sender = (str(friendship.get("sender_id")) == str(user_id))
+    is_receiver = (str(friendship.get("receiver_id")) == str(user_id))
     if not (is_sender or is_receiver):
-        return {"error":"Forbidden: You are not a member of this request"}, 403
+        return {"error": "Forbidden: You are not a member of this request"}, 403
 
     try:
         supabase.table("friendships").delete().eq("id", friendship_id).execute()
     except Exception as e:
-        return {"error":str(e)}, 500
+        return handle_db_error(e, "delete friendship")
 
-    return {"message":"Friendship deleted successfully"}, 200
+    return {"message": "Friendship deleted successfully"}, 200
 
 @friendships.get('/status/<user_id>')
 @auth_required
 def get_friendship_status(user_id):
     """Check the friendship status between the current user and a target user."""
     if not is_uuid(user_id):
-        return {"error":"Invalid user id"}, 400
+        return {"error": "Invalid user id"}, 400
 
     current_user_id = g.current_user.id
     try:
@@ -161,7 +249,7 @@ def get_friendship_status(user_id):
             .execute()
         )
     except Exception as e:
-        return {"error": str(e)}, 500
+        return handle_db_error(e, "get friendship status")
 
     friendship = res.data[0] if res.data else None
     return {

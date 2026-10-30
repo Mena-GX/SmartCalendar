@@ -244,4 +244,59 @@ export async function toggleGroupFavoriteApi(groupId, isFavorite) {
   return data;
 }
 
+const defaultProfilePicture = require('./default_profile_image.png');
+
+export function fromApiFriend(row, currentUserId) {
+  const friendProfile = row.friend || (row.sender?.id ? row.sender : row.receiver) || {};
+  const isSender = String(row.sender_id) === String(currentUserId);
+  const friendId = friendProfile.id || (isSender ? row.receiver_id : row.sender_id);
+
+  return {
+    id: String(friendId),
+    friendshipId: String(row.id || row.friendship_id || ''),
+    name: friendProfile.name || 'Friend',
+    username: friendProfile.username || 'user',
+    profilePicture: defaultProfilePicture,
+    status: row.status || 'accepted',
+    createdAt: row.created_at,
+  };
+}
+
+export async function fetchFriendsApi() {
+  const data = await apiFetch('/friendships/');
+  return data.friendships || [];
+}
+
+export async function fetchFriendRequestsApi() {
+  const data = await apiFetch('/friendships/requests');
+  return data.friendships || [];
+}
+
+export async function sendFriendRequestApi(receiverId, status = 'pending') {
+  const data = await apiFetch('/friendships/', {
+    method: 'POST',
+    body: { receiver_id: receiverId, status },
+  });
+  return data.friendship;
+}
+
+export async function respondFriendRequestApi(friendshipId, accepted) {
+  const data = await apiFetch(`/friendships/${friendshipId}`, {
+    method: 'PUT',
+    body: { accepted },
+  });
+  return data.friendship;
+}
+
+export async function deleteFriendshipApi(friendshipOrUserId) {
+  return await apiFetch(`/friendships/${friendshipOrUserId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getFriendshipStatusApi(userId) {
+  const data = await apiFetch(`/friendships/status/${userId}`);
+  return data;
+}
+
 

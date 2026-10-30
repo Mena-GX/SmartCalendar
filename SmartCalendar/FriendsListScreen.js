@@ -1,13 +1,19 @@
 import {View, Text, StyleSheet, FlatList, Image, Pressable, Alert} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFriends } from './FriendsContext'
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 export default function FriendsListScreen({navigation}){
-    const {friends, removeFriend} = useFriends();
+    const {friends, removeFriend, refreshFriends} = useFriends();
 
     const [isEditing, setIsEditing] = useState(false);
     const [selectedFriends, setSelectedFriends] = useState([]);
+
+    useEffect(() => {
+        return navigation?.addListener?.('focus', () => {
+            refreshFriends?.();
+        });
+    }, [navigation, refreshFriends]);
 
     const toggleEditMode = () => {
         setIsEditing((current) => !current);

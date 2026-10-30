@@ -9,7 +9,7 @@ const defaultProfilePicture = require('./default_profile_image.png');
 
 export default function AddFriendsScreen(){
     const [searchUsername, setSearchUsername] = useState('');
-    const { friends, addFriend } = useFriends();
+    const { friends, addFriend, sentRequestIds } = useFriends();
     const [showConfirmation, setShowConfirmation] = useState(false);
     const [confirmationMessage, setConfirmationMessage] = useState("");
 
@@ -22,19 +22,26 @@ export default function AddFriendsScreen(){
         profilePicture: defaultProfilePicture,
     }));
 
-    const handleAddFriend = (person) => {
-        const alreadyFriends = friends.some(
-            (friend) => friend.id === person.id
-        );
+    const handleAddFriend = async (person) => {
+        const alreadyFriends =
+            friends.some((friend) => String(friend.id) === String(person.id)) ||
+            sentRequestIds?.includes?.(String(person.id));
 
         if(alreadyFriends){
             return;
         }
 
-        addFriend(person);
-
-        setConfirmationMessage(`${person.name} added as a friend!`);
-        setShowConfirmation(true);
+        try {
+            const res = await addFriend(person);
+            const msg = res?.status === 'accepted'
+                ? `${person.name} added as a friend!`
+                : `Friend request sent to ${person.name}!`;
+            setConfirmationMessage(msg);
+            setShowConfirmation(true);
+        } catch (error) {
+            setConfirmationMessage('Could not send friend request.');
+            setShowConfirmation(true);
+        }
 
         setTimeout(() => {
             setShowConfirmation(false);
@@ -42,9 +49,9 @@ export default function AddFriendsScreen(){
     };
 
     const renderUser = ({ item }) => {
-        const isAdded = friends.some(
-            (friend) => friend.id === item.id
-        );
+        const isAdded =
+            friends.some((friend) => String(friend.id) === String(item.id)) ||
+            sentRequestIds?.includes?.(String(item.id));
 
         return (
             <View style={styles.userCard}>
