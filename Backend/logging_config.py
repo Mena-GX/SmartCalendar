@@ -158,6 +158,33 @@ def setup_logging(
         # Accept client-supplied request ID or generate a new UUID
         g.request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
 
+        client_ip = (
+            request.headers.get("CF-Connecting-IP")
+            or (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            or request.remote_addr
+        )
+
+        start_data: Dict[str, Any] = {
+            "event": "request_started",
+            "method": request.method,
+            "path": request.path,
+            "ip": client_ip,
+        }
+
+        query_args = dict(request.args)
+        if query_args:
+            start_data["query"] = sanitize_data(query_args)
+
+        if request.method in ("POST", "PUT", "PATCH") and request.is_json:
+            payload = request.get_json(silent=True)
+            if payload is not None:
+                start_data["body"] = sanitize_data(payload)
+
+        root_app_logger.info(
+            f"--> {request.method} {request.path}",
+            extra={"extra_data": start_data},
+        )
+
     # 5. Request Lifecycle: after_request
     @app.after_request
     def record_request_end(response: Response) -> Response:
