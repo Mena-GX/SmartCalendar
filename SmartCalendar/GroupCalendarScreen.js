@@ -59,6 +59,19 @@ export default function GroupCalendarScreen({navigation, route}){
         // Track calendars temporarily hidden from this group view
         const [hiddenSharedCalendarIds, setHiddenSharedCalendarIds] = useState([]);
 
+        // Member IDs whose imported events are hidden
+        const [hiddenMemberIds, setHiddenMemberIds] = useState([]);
+
+        const toggleMemberFilter = (memberId) => {
+            const id = String(memberId);
+
+            setHiddenMemberIds((previous) =>
+                previous.includes(id)
+                    ? previous.filter((item) => item !== id)
+                    : [...previous, id]
+            );
+        };
+
         // Find the current group
         const currentGroup = groups.find(
             (group) => String(group.id) === String(groupId)
@@ -221,13 +234,30 @@ export default function GroupCalendarScreen({navigation, route}){
                 const isSharedEvent =
                     sharedCalendarIds.has(eventCalendarId);
 
-                // Check whether the imported calendar is hidden
                 const isHidden =
                     hiddenSharedCalendarIds.includes(eventCalendarId);
 
-                return belongsToGroup || (isSharedEvent && !isHidden);
+                const importedCalendar = sharedCalendars.find(
+                    (item) => String(item.calendarId) === eventCalendarId
+                );
+
+                const ownerId = importedCalendar?.ownerId != null
+                    ? String(importedCalendar.ownerId)
+                    : null;
+
+                const isMemberHidden =
+                    ownerId !== null && hiddenMemberIds.includes(ownerId);
+
+                return belongsToGroup ||
+                    (isSharedEvent && !isHidden && !isMemberHidden);
             });
-        }, [events, groupCalendar?.id, sharedCalendars, hiddenSharedCalendarIds]);
+        }, [
+            events,
+            groupCalendar?.id,
+            sharedCalendars,
+            hiddenSharedCalendarIds,
+            hiddenMemberIds,
+        ]);
 
         //month = calendar view
         //day = day view with timeline
@@ -274,9 +304,19 @@ export default function GroupCalendarScreen({navigation, route}){
                 const isGroupEvent =
                     String(event.calendarId) === String(groupCalendar?.id);
 
-                // For now, imported personal calendars belong to the group creator
-                const creatorColor =
-                    currentGroup?.members?.[0]?.color || '#808080';
+                // Find which member owns this imported calendar
+                const importedCalendar = sharedCalendars.find(
+                    (item) =>
+                        String(item.calendarId) === String(event.calendarId)
+                );
+
+                const owner = currentGroup?.members?.find(
+                    (member) =>
+                        String(member.user_id ?? member.id) ===
+                        String(importedCalendar?.ownerId)
+                );
+
+                const memberColor = owner?.color || '#808080';
 
                 return {
                     id: String(event.id),
@@ -288,11 +328,17 @@ export default function GroupCalendarScreen({navigation, route}){
                         dateTime: `${event.date}T${event.endTime}:00`,
                     },
                     color: isGroupEvent
-                        ? groupCalendar?.color || '#808080'
-                        : creatorColor,
+                    ? groupCalendar?.color || '#808080'
+                    : memberColor,
                 };
             });
-        }, [groupEvents, groupCalendar?.id, groupCalendar?.color, currentGroup?.members]);
+        }, [
+            groupEvents,
+            groupCalendar?.id,
+            groupCalendar?.color,
+            currentGroup?.members,
+            sharedCalendars,
+        ]);
 
         const formattedDate = selectedDate
         ? new Date(selectedDate + 'T00:00:00')
@@ -750,7 +796,7 @@ export default function GroupCalendarScreen({navigation, route}){
 
                         <ScrollView style={{ flex: 1 }}>
                             {(currentGroup?.members || []).map((member) => {
-                                const memberId = String(member.id);
+                                const memberId = String(member.user_id ?? member.id);
                                 const memberName =
                                     member.name || member.username || 'Unknown';
                                 const memberIsAdmin =
@@ -765,45 +811,72 @@ export default function GroupCalendarScreen({navigation, route}){
                                 return (
                                     <View key={memberId}>
                                         <View style={styles.sidebarMember}>
-                                            <View style={[
+                                        <View
+                                            style={[
                                                 styles.sidebarAvatar,
                                                 { backgroundColor: member.color || '#888' }
-                                            ]}>
-                                                <Text style={styles.sidebarInitial}>
-                                                    {memberName[0].toUpperCase()}
-                                                </Text>
-                                            </View>
-
-                                            <View style={{ flex: 1 }}>
-                                                <Text style={styles.sidebarName}>
-                                                    {memberName}
-                                                </Text>
-
-                                                {member.username && (
-                                                    <Text style={styles.sidebarUsername}>
-                                                        @{member.username}
-                                                    </Text>
-                                                )}
-
-                                                {memberIsAdmin && (
-                                                    <Text style={styles.sidebarAdmin}>
-                                                        ★ Admin
-                                                    </Text>
-                                                )}
-                                            </View>
-
-                                            <Pressable
-                                                onPress={() => setSelectedMemberId(
-                                                    menuOpen ? null : memberId
-                                                )}
-                                            >
-                                                <Ionicons
-                                                    name="ellipsis-vertical"
-                                                    size={20}
-                                                    color="#666"
-                                                />
-                                            </Pressable>
+                                            ]}
+                                        >
+                                            <Text style={styles.sidebarInitial}>
+                                                {memberName[0].toUpperCase()}
+                                            </Text>
                                         </View>
+
+                                        {/* Filter this member's imported calendar events */}
+                                        <Pressable
+                                            onPress={() => toggleMemberFilter(memberId)}
+                                            hitSlop={10}
+                                            accessibilityRole="checkbox"
+                                            accessibilityState={{
+                                                checked: !hiddenMemberIds.includes(memberId),
+                                            }}
+                                            style={{ padding: 4 }}
+                                        >
+                                            <Ionicons
+                                                name={
+                                                    hiddenMemberIds.includes(memberId)
+                                                        ? 'square-outline'
+                                                        : 'checkbox'
+                                                }
+                                                size={23}
+                                                color={
+                                                    hiddenMemberIds.includes(memberId)
+                                                        ? '#999'
+                                                        : member.color || '#4F46E5'
+                                                }
+                                            />
+                                        </Pressable>
+
+                                        <View style={{ flex: 1 }}>
+                                        <Text style={styles.sidebarName}>
+                                            {memberName}
+                                        </Text>
+
+                                        {member.username && (
+                                            <Text style={styles.sidebarUsername}>
+                                                @{member.username}
+                                            </Text>
+                                        )}
+
+                                        {memberIsAdmin && (
+                                            <Text style={styles.sidebarAdmin}>
+                                                ★ Admin
+                                            </Text>
+                                        )}
+                                    </View>
+
+                                    <Pressable
+                                        onPress={() =>
+                                            setSelectedMemberId(menuOpen ? null : memberId)
+                                        }
+                                    >
+                                        <Ionicons
+                                            name="ellipsis-vertical"
+                                            size={20}
+                                            color="#666"
+                                        />
+                                    </Pressable>
+                                    </View>
 
                                         {menuOpen && (
                                             <View style={styles.sidebarOptions}>
@@ -1348,7 +1421,7 @@ sidebarBackdrop: {
 },
 
 sidebarPanel: {
-    width: '70%',
+    width: '85%',
     height: '85%',
     backgroundColor: '#fff',
     paddingHorizontal: 18,
@@ -1385,7 +1458,7 @@ sidebarSubtitle: {
 sidebarMember: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 6,
     paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#eee',

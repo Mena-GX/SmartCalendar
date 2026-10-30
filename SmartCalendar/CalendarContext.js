@@ -578,6 +578,7 @@ const addGroup = (group) => {
                 const updatedShare = {
                     calendarId: String(calendarId),
                     permission,
+                    ownerId: String(user?.id ?? user?.user_id ?? 'guest-owner'),
                 };
 
                 return {
@@ -585,7 +586,7 @@ const addGroup = (group) => {
                     sharedCalendars: existingShare
                         ? sharedCalendars.map((item) =>
                             String(item.calendarId) === String(calendarId)
-                                ? { ...item, permission }
+                                ? { ...item, ...updatedShare }
                                 : item
                         )
                         : [...sharedCalendars, updatedShare],
