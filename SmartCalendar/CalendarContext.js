@@ -19,6 +19,7 @@ import {
     deleteCalendarApi,
     importCalendarApi,
     syncCalendarApi,
+    toggleGroupFavoriteApi,
 } from './api';
 
 const CalendarContext = createContext(null);
@@ -265,14 +266,32 @@ const addGroup = (group) => {
     });
 };
 
-    const toggleFavoriteGroup = (groupId) => {
+    const toggleFavoriteGroup = async (groupId) => {
+        const currentGroup = groups.find((group) => String(group.id) === String(groupId));
+        const nextFavorite = !currentGroup?.isFavorite;
+
         setGroups((previous) =>
             previous.map((group) =>
                 String(group.id) === String(groupId)
-                    ? { ...group, isFavorite: !group.isFavorite }
+                    ? { ...group, isFavorite: nextFavorite }
                     : group
             )
         );
+
+        if (user) {
+            try {
+                await toggleGroupFavoriteApi(groupId, nextFavorite);
+            } catch (error) {
+                console.error(`Failed to update favorite status for group ${groupId}:`, error.message);
+                setGroups((previous) =>
+                    previous.map((group) =>
+                        String(group.id) === String(groupId)
+                            ? { ...group, isFavorite: !nextFavorite }
+                            : group
+                    )
+                );
+            }
+        }
     };
 
     // Merge groups from the backend into local state.

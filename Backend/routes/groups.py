@@ -82,7 +82,7 @@ def get_groups():
     try:
         res = (
             supabase.table("groups")
-            .select("id, name, description, created_by, created_at, group_members!inner(role, joined_at)")
+            .select("id, name, description, created_by, created_at, group_members!inner(role, joined_at, is_favorite)")
             .eq("group_members.user_id", user_id)
             .order("created_at", desc=True)
             .execute()
@@ -135,6 +135,7 @@ def get_groups():
             "created_at": row["created_at"],
             "role": membership.get("role", "member"),
             "joined_at": membership.get("joined_at"),
+            "is_favorite": membership.get("is_favorite", False),
             "calendar_id": cal["id"] if cal else None,
             "calendar": cal,
             "members": members_by_group.get(row["id"], []),
@@ -232,6 +233,7 @@ def get_group(group_id):
             **group,
             "role": membership.get("role", "member"),
             "joined_at": membership.get("joined_at"),
+            "is_favorite": membership.get("is_favorite", False),
             "member_count": member_count,
             "calendar_id": cal["id"] if cal else None,
         },
@@ -255,6 +257,57 @@ def get_group_calendar_route(group_id):
         return {"error": f"group {group_id} has no calendar; apply migration 003 to backfill one"}, 404
 
     return {"calendar": cal}, 200
+
+
+@groups.route("/<group_id>/favorite", methods=["PUT", "POST", "DELETE"])
+@auth_required
+def favorite_group(group_id):
+    """
+    Toggle or set whether the current user has favorited this group.
+    - PUT: Body can specify {"is_favorite": true/false}. If omitted, toggles current value.
+    - POST: Sets is_favorite to true (or body.is_favorite if provided).
+    - DELETE: Sets is_favorite to false.
+    Any member of the group can favorite/unfavorite for themselves.
+    """
+    _, error = load_group(group_id)
+    if error:
+        return error
+
+    membership = get_group_membership(group_id, g.current_user.id)
+    if not membership:
+        return not_member(group_id, "favorite it")
+
+    if request.method == "DELETE":
+        is_fav = False
+    elif request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        if "is_favorite" in data:
+            if not isinstance(data["is_favorite"], bool):
+                return {"error": "is_favorite must be a boolean"}, 400
+            is_fav = data["is_favorite"]
+        else:
+            is_fav = True
+    else:  # PUT
+        data = request.get_json(silent=True)
+        if isinstance(data, dict) and "is_favorite" in data:
+            if not isinstance(data["is_favorite"], bool):
+                return {"error": "is_favorite must be a boolean"}, 400
+            is_fav = data["is_favorite"]
+        else:
+            is_fav = not bool(membership.get("is_favorite", False))
+
+    try:
+        supabase.table("group_members").update({
+            "is_favorite": is_fav
+        }).eq("group_id", group_id).eq("user_id", g.current_user.id).execute()
+    except Exception as e:
+        return handle_db_error(e, "update group favorite")
+
+    return {
+        "group_id": group_id,
+        "is_favorite": is_fav,
+        "message": f"Group {'favorited' if is_fav else 'unfavorited'} successfully",
+    }, 200
 
 
 @groups.put("/<group_id>")

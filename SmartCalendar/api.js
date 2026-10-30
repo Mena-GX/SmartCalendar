@@ -149,6 +149,7 @@ export function fromApiGroup(row) {
     name: row.name,
     description: row.description || '',
     role: row.role,
+    isFavorite: row.is_favorite ?? false,
     createdBy: row.created_by,
     calendarId: row.calendar_id,
     members: (row.members || []).map(fromApiMember),
@@ -234,4 +235,13 @@ export async function syncCalendarApi(calendarId) {
   });
   return data;
 }
+
+export async function toggleGroupFavoriteApi(groupId, isFavorite) {
+  const data = await apiFetch(`/groups/${groupId}/favorite`, {
+    method: 'PUT',
+    body: typeof isFavorite === 'boolean' ? { is_favorite: isFavorite } : {},
+  });
+  return data;
+}
+
 

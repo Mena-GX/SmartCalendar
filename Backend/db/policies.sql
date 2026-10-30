@@ -320,6 +320,17 @@ WITH CHECK (
     )
 );
 
+CREATE POLICY "Members can update their own group membership preferences"
+ON public.group_members
+FOR UPDATE
+TO authenticated
+USING (
+    user_id = (SELECT auth.uid())
+)
+WITH CHECK (
+    user_id = (SELECT auth.uid())
+);
+
 CREATE POLICY "Members can leave or admins can remove members"
 ON public.group_members
 FOR DELETE

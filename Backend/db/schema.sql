@@ -114,10 +114,12 @@ CREATE TABLE public.group_members (
     user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     role member_roles NOT NULL DEFAULT 'member',
     joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    is_favorite BOOLEAN NOT NULL DEFAULT false,
     PRIMARY KEY (group_id, user_id)
 );
 
 CREATE INDEX group_members_user_id_idx ON public.group_members (user_id);
+CREATE INDEX group_members_user_id_favorite_idx ON public.group_members (user_id) WHERE is_favorite = true;
 
 CREATE OR REPLACE FUNCTION public.handle_new_group()
 RETURNS TRIGGER

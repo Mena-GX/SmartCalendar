@@ -124,7 +124,7 @@ def get_group_membership(group_id, user_id):
         return None
     res = (
         supabase.table("group_members")
-        .select("group_id, user_id, role, joined_at")
+        .select("group_id, user_id, role, joined_at, is_favorite")
         .eq("group_id", group_id)
         .eq("user_id", user_id)
         .limit(1)
