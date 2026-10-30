@@ -1,16 +1,29 @@
-import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity } from 'react-native';
+import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity, RefreshControl, ScrollView } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useCalendar } from './CalendarContext';
 
 
 export default function GroupsScreen( {navigation} ){
     const {groups, refreshGroups, toggleFavoriteGroup} = useCalendar();
+    const [refreshing, setRefreshing] = useState(false);
 
-    // Pick up groups and members added from other devices
+    // Pick up groups and members added from other devices when screen is focused (cached if within 30s)
     useEffect(() => {
-        return navigation.addListener('focus', refreshGroups);
+        return navigation.addListener('focus', () => {
+            refreshGroups();
+        });
     }, [navigation, refreshGroups]);
+
+    // Manual pull-to-refresh forces fresh data from the server
+    const handleRefresh = useCallback(async () => {
+        setRefreshing(true);
+        try {
+            await refreshGroups({ force: true });
+        } finally {
+            setRefreshing(false);
+        }
+    }, [refreshGroups]);
 
     const sortedGroups = [...groups].sort((a,b) => {
         return Number(Boolean(b.isFavorite)) -
@@ -35,7 +48,12 @@ export default function GroupsScreen( {navigation} ){
                 
 
                 {groups.length === 0 ? (
-                    <View style={styles.detailsContainer}>
+                    <ScrollView
+                        contentContainerStyle={styles.detailsContainer}
+                        refreshControl={
+                            <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+                        }
+                    >
                         <Text style={styles.details}>
                             You have no groups yet!
                         </Text>
@@ -43,7 +61,6 @@ export default function GroupsScreen( {navigation} ){
                         <Pressable
                             style={styles.button}
                             onPress={() => {
-                                
                                 navigation.navigate('CreateGroup');
                             }}
                         >
@@ -51,12 +68,15 @@ export default function GroupsScreen( {navigation} ){
                                 Create a Group!
                             </Text>
                         </Pressable>
-                    </View>
+                    </ScrollView>
                 ) : (
-                    <View>
+                    <View style={{ flex: 1 }}>
                         <FlatList
                             data={sortedGroups}
                             keyExtractor={(item) => String(item.id)}
+                            refreshControl={
+                                <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+                            }
                             renderItem={({item}) => (
                                 <TouchableOpacity 
                                     style={styles.groupCard}

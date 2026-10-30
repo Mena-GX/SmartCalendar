@@ -25,6 +25,7 @@ import {
 const CalendarContext = createContext(null);
 // Local storage for development and guest-mode calendars
 const STORAGE_KEY = '@SmartCalendar:localData:v1';
+const STALE_TIME_MS = 30000; // 30 seconds cache/cooldown for group and calendar fetches
 
 const generateRandomColor = () => {
     return(
@@ -112,6 +113,13 @@ export function CalendarProvider({children}){
     // Latest calendars, for merges that run outside a state update
     const calendarsRef = useRef(calendars);
     calendarsRef.current = calendars;
+
+    // Track fetch timestamps and in-flight requests to deduplicate and throttle
+    const lastGroupsFetchedAtRef = useRef(0);
+    const inFlightGroupsPromiseRef = useRef(null);
+
+    const lastCalendarsFetchedAtRef = useRef(0);
+    const inFlightCalendarsPromiseRef = useRef(null);
 
     // Restore saved calendars, groups, and member colors
     useEffect(() => {
@@ -298,6 +306,7 @@ const addGroup = (group) => {
     // replace drops groups the backend didn't return (a full refresh);
     // otherwise the given groups are added or updated.
     const mergeServerGroups = useCallback((serverGroups, replace) => {
+        lastGroupsFetchedAtRef.current = Date.now();
         const serverIds = new Set(serverGroups.map((group) => String(group.id)));
 
         setGroups((previous) => {
@@ -377,6 +386,7 @@ const addGroup = (group) => {
 
     // Merge calendars from the backend into local state
     const mergeServerCalendars = useCallback((serverCalendars) => {
+        lastCalendarsFetchedAtRef.current = Date.now();
         const existingCalendars = calendarsRef.current;
         const knownIds = new Set(existingCalendars.map((c) => String(c.id)));
 
@@ -434,28 +444,62 @@ const addGroup = (group) => {
         ]);
     }, []);
 
-    // Load the signed-in user's calendars from the backend
-    const refreshCalendars = useCallback(async () => {
+    // Load the signed-in user's calendars from the backend (deduplicated & cached for 30s)
+    const refreshCalendars = useCallback(async (options) => {
         if (!user) return;
+        const force = options?.force === true;
 
-        try {
-            const serverCalendars = await fetchCalendars();
-            mergeServerCalendars(serverCalendars);
-        } catch (error) {
-            console.error('Failed to load calendars:', error.message);
+        const now = Date.now();
+        if (!force && now - lastCalendarsFetchedAtRef.current < STALE_TIME_MS) {
+            return;
         }
+
+        if (inFlightCalendarsPromiseRef.current) {
+            return inFlightCalendarsPromiseRef.current;
+        }
+
+        const fetchPromise = (async () => {
+            try {
+                const serverCalendars = await fetchCalendars();
+                mergeServerCalendars(serverCalendars);
+            } catch (error) {
+                console.error('Failed to load calendars:', error.message);
+            } finally {
+                inFlightCalendarsPromiseRef.current = null;
+            }
+        })();
+
+        inFlightCalendarsPromiseRef.current = fetchPromise;
+        return fetchPromise;
     }, [user, mergeServerCalendars]);
 
-    // Load the signed-in user's groups from the backend
-    const refreshGroups = useCallback(async () => {
+    // Load the signed-in user's groups from the backend (deduplicated & cached for 30s)
+    const refreshGroups = useCallback(async (options) => {
         if (!user) return;
+        const force = options?.force === true;
 
-        try {
-            const data = await apiFetch('/groups/');
-            mergeServerGroups(data.groups.map(fromApiGroup), true);
-        } catch (error) {
-            console.error('Failed to load groups:', error.message);
+        const now = Date.now();
+        if (!force && now - lastGroupsFetchedAtRef.current < STALE_TIME_MS) {
+            return;
         }
+
+        if (inFlightGroupsPromiseRef.current) {
+            return inFlightGroupsPromiseRef.current;
+        }
+
+        const fetchPromise = (async () => {
+            try {
+                const data = await apiFetch('/groups/');
+                mergeServerGroups(data.groups.map(fromApiGroup), true);
+            } catch (error) {
+                console.error('Failed to load groups:', error.message);
+            } finally {
+                inFlightGroupsPromiseRef.current = null;
+            }
+        })();
+
+        inFlightGroupsPromiseRef.current = fetchPromise;
+        return fetchPromise;
     }, [user, mergeServerGroups]);
 
     // Wait for saved data first so it doesn't overwrite the fresh calendars & groups
@@ -541,35 +585,63 @@ const addGroup = (group) => {
 
 
     // Remove a member from a group.
-    // Signed-in users use the backend; guests update local state.
+    // Signed-in users use the backend; both update local state directly without re-fetching.
     const removeGroupMember = async (groupId, memberId) => {
         if (user) {
             await apiFetch(
                 `/groups/${groupId}/members/${memberId}`,
                 { method: 'DELETE' }
             );
-
-            // Reload membership and permissions from backend
-            await refreshGroups();
-            return;
         }
 
-        // Guest-mode test members only
-        setGroups((previous) =>
-            previous.map((group) => {
-                if (String(group.id) !== String(groupId)) {
-                    return group;
-                }
+        const currentUserId = String(user?.id ?? user?.user_id ?? '');
+        const isSelf = String(memberId) === currentUserId;
 
-                return {
-                    ...group,
-                    members: (group.members || []).filter(
-                        (member) =>
-                            String(member.id) !== String(memberId)
-                    ),
-                };
-            })
-        );
+        if (isSelf) {
+            // User left or was removed: remove group and its calendar locally
+            setGroups((previous) =>
+                previous.filter((group) => String(group.id) !== String(groupId))
+            );
+
+            const groupCalendarIds = calendarsRef.current
+                .filter(
+                    (calendar) =>
+                        calendar.type === 'group' &&
+                        String(calendar.groupId) === String(groupId)
+                )
+                .map((calendar) => String(calendar.id));
+
+            setCalendars((previous) =>
+                previous.filter(
+                    (calendar) =>
+                        !(
+                            calendar.type === 'group' &&
+                            String(calendar.groupId) === String(groupId)
+                        )
+                )
+            );
+
+            setSelectedCalendarIds((previous) =>
+                previous.filter((id) => !groupCalendarIds.includes(String(id)))
+            );
+        } else {
+            // Another member was removed: update member list locally
+            setGroups((previous) =>
+                previous.map((group) => {
+                    if (String(group.id) !== String(groupId)) {
+                        return group;
+                    }
+
+                    return {
+                        ...group,
+                        members: (group.members || []).filter(
+                            (member) =>
+                                String(member.id ?? member.user_id) !== String(memberId)
+                        ),
+                    };
+                })
+            );
+        }
     };
 
 
@@ -634,24 +706,21 @@ const addGroup = (group) => {
                 method: 'PUT',
                 body: { role: 'admin' },
             });
-
-            await refreshGroups();
-            return;
         }
 
-        // Guest mode: update test member locally
+        // Update member role locally in state without re-fetching all groups
         setGroups((previous) =>
             previous.map((group) =>
-                String(group.id) === String(groupId)
-                    ? {
+                String(group.id) !== String(groupId)
+                    ? group
+                    : {
                         ...group,
                         members: (group.members || []).map((member) =>
-                            String(member.id) === String(memberId)
+                            String(member.id ?? member.user_id) === String(memberId)
                                 ? { ...member, role: 'admin' }
                                 : member
                         ),
                     }
-                    : group
             )
         );
     };
@@ -731,10 +800,6 @@ const addGroup = (group) => {
                 (id) => !groupCalendarIds.includes(String(id))
             )
         );
-
-        if (user) {
-            await refreshGroups();
-        }
     };
 
 
