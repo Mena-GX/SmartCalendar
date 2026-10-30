@@ -265,6 +265,16 @@ const addGroup = (group) => {
     });
 };
 
+    const toggleFavoriteGroup = (groupId) => {
+        setGroups((previous) =>
+            previous.map((group) =>
+                String(group.id) === String(groupId)
+                    ? { ...group, isFavorite: !group.isFavorite }
+                    : group
+            )
+        );
+    };
+
     // Merge groups from the backend into local state.
     // replace drops groups the backend didn't return (a full refresh);
     // otherwise the given groups are added or updated.
@@ -292,6 +302,7 @@ const addGroup = (group) => {
                     ...local,
                     ...serverGroup,
                     members,
+                    isFavorite: local?.isFavorite ?? serverGroup.isFavorite ?? false,
                     // Calendar sharing has no backend yet, so it stays local
                     sharedCalendars: local?.sharedCalendars || [],
                 };
@@ -916,6 +927,7 @@ const addGroup = (group) => {
                 removeTestAdmin,
                 leaveGroup,
                 deleteGroup,
+                toggleFavoriteGroup,
                 shareCalendarWithGroup,
                 unshareCalendarFromGroup,
                 addGroupCalendar,

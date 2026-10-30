@@ -5,12 +5,17 @@ import { useCalendar } from './CalendarContext';
 
 
 export default function GroupsScreen( {navigation} ){
-    const {groups, refreshGroups} = useCalendar();
+    const {groups, refreshGroups, toggleFavoriteGroup} = useCalendar();
 
     // Pick up groups and members added from other devices
     useEffect(() => {
         return navigation.addListener('focus', refreshGroups);
     }, [navigation, refreshGroups]);
+
+    const sortedGroups = [...groups].sort((a,b) => {
+        return Number(Boolean(b.isFavorite)) -
+                Number(Boolean(a.isFavorite));
+    });
 
     return(
             <View style={styles.container}>
@@ -50,7 +55,7 @@ export default function GroupsScreen( {navigation} ){
                 ) : (
                     <View>
                         <FlatList
-                            data={groups}
+                            data={sortedGroups}
                             keyExtractor={(item) => String(item.id)}
                             renderItem={({item}) => (
                                 <TouchableOpacity 
@@ -111,6 +116,35 @@ export default function GroupsScreen( {navigation} ){
                                             ))}
                                         </View>
                                     </View>
+
+                                    <Pressable
+                                        style={styles.pinButton}
+                                        hitSlop={8}
+                                        onPress={(event) => {
+                                            event.stopPropagation();
+                                            toggleFavoriteGroup(item.id);
+                                        }}
+                                        accessibilityRole='button'
+                                        accessibilityLabel={
+                                            item.isFavorite
+                                                ? `Unpin ${item.name}`
+                                                : `Pin ${item.name}`
+                                        }
+                                    >
+                                        <Ionicons
+                                            name={
+                                                item.isFavorite
+                                                    ? 'star'
+                                                    : 'star-outline'
+                                            }
+                                            size={18}
+                                            color={
+                                                item.isFavorite
+                                                    ? '#3c74cf'
+                                                    : '#808080'   
+                                            }
+                                        />
+                                    </Pressable>
 
                                     {/* Navigation arrow */}
                                     <Ionicons
@@ -231,5 +265,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0f5ff',
     alignItems: 'center',
     justifyContent: 'center',
-  }
+  }, 
+
+  pinButton: {
+    position: 'absolute',
+    right: 10,
+    top: 8,
+  },
 });
