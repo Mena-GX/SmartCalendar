@@ -1,53 +1,21 @@
 import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState, useEffect } from 'react';
-import GroupCalendarScreen from './GroupCalendarScreen';
+import { useEffect } from 'react';
 import { useCalendar } from './CalendarContext';
 
 
-export default function GroupsScreen( {navigation, route} ){
-    const {groups, addGroup, addGroupCalendar} = useCalendar();
+export default function GroupsScreen( {navigation} ){
+    const {groups, refreshGroups, toggleFavoriteGroup} = useCalendar();
 
+    // Pick up groups and members added from other devices
     useEffect(() => {
-        console.log('GroupsScreens mounted');
+        return navigation.addListener('focus', refreshGroups);
+    }, [navigation, refreshGroups]);
 
-        return () => {
-            console.log('GroupScreen unmounted');
-        };
-    }, []);
-
-    useEffect(() => {
-        console.log(
-            'Current group cards:',
-            groups.map((group) => ({
-                id: group.id,
-                name: group.name,
-            }))
-        );
-    }, [groups]);
-
-    useEffect(() => {
-        const newGroup = route.params?.newGroup;
-
-        if(!newGroup) return;
-
-        const groupWithCalendar = {
-            ...newGroup,
-            calendarId:
-                newGroup.calendarId || `group-calendar-${newGroup.id}`,
-            // calendarColor:
-            //     newGroup.calendarColor || generateRandomColor(),
-        };
-
-        addGroup(groupWithCalendar);
-        addGroupCalendar(groupWithCalendar);
-
-        navigation.setParams({newGroup: undefined});
-    }, [route.params?.newGroup, 
-        navigation, 
-        addGroup, 
-        addGroupCalendar,
-    ]);
+    const sortedGroups = [...groups].sort((a,b) => {
+        return Number(Boolean(b.isFavorite)) -
+                Number(Boolean(a.isFavorite));
+    });
 
     return(
             <View style={styles.container}>
@@ -87,7 +55,7 @@ export default function GroupsScreen( {navigation, route} ){
                 ) : (
                     <View>
                         <FlatList
-                            data={groups}
+                            data={sortedGroups}
                             keyExtractor={(item) => String(item.id)}
                             renderItem={({item}) => (
                                 <TouchableOpacity 
@@ -119,17 +87,64 @@ export default function GroupsScreen( {navigation, route} ){
                                         {item.name}
                                         </Text>
 
-                                        {/* Member profile photos */}
+                                        {/* Display each member's assigned group color */}
                                         <View style={styles.membersContainer}>
-                                        {item.members.slice(0, 5).map((member) => (
-                                            <Image
-                                            key={member.id}
-                                            source={{ uri: member.avatar }}
-                                            style={styles.memberAvatar}
-                                            />
-                                        ))}
+                                            {(item.members || []).slice(0, 5).map((member) => (
+                                                <View
+                                                    key={String(member.id)}
+                                                    style={[
+                                                        styles.memberAvatar,
+                                                        {
+                                                            backgroundColor: member.color || '#808080',
+                                                            alignItems: 'center',
+                                                            justifyContent: 'center',
+                                                        },
+                                                    ]}
+                                                >
+                                                    <Text
+                                                        style={{
+                                                            color: '#FFFFFF',
+                                                            fontWeight: '700',
+                                                            fontSize: 12,
+                                                        }}
+                                                    >
+                                                        {(member.name || member.username || '?')
+                                                            .charAt(0)
+                                                            .toUpperCase()}
+                                                    </Text>
+                                                </View>
+                                            ))}
                                         </View>
                                     </View>
+
+                                    <Pressable
+                                        style={styles.pinButton}
+                                        hitSlop={8}
+                                        onPress={(event) => {
+                                            event.stopPropagation();
+                                            toggleFavoriteGroup(item.id);
+                                        }}
+                                        accessibilityRole='button'
+                                        accessibilityLabel={
+                                            item.isFavorite
+                                                ? `Unpin ${item.name}`
+                                                : `Pin ${item.name}`
+                                        }
+                                    >
+                                        <Ionicons
+                                            name={
+                                                item.isFavorite
+                                                    ? 'star'
+                                                    : 'star-outline'
+                                            }
+                                            size={18}
+                                            color={
+                                                item.isFavorite
+                                                    ? '#3c74cf'
+                                                    : '#808080'   
+                                            }
+                                        />
+                                    </Pressable>
 
                                     {/* Navigation arrow */}
                                     <Ionicons
@@ -250,5 +265,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#f0f5ff',
     alignItems: 'center',
     justifyContent: 'center',
-  }
+  }, 
+
+  pinButton: {
+    position: 'absolute',
+    right: 10,
+    top: 8,
+  },
 });

@@ -74,6 +74,37 @@ export function AuthProvider({ children }) {
     setUser(null);
   };
 
+  const updateUser = async (updates) => {
+    if (!user) {
+      setUser((prev) => ({ ...prev, ...updates }));
+      return { ...user, ...updates };
+    }
+    const data = await apiFetch('/auth/account', {
+      method: 'PUT',
+      body: updates,
+    });
+    const updatedProfile = data?.profile || {};
+    const updatedUser = {
+      ...user,
+      ...updates,
+      ...updatedProfile,
+    };
+    setUser(updatedUser);
+    const saved = await loadSession();
+    if (saved?.session) {
+      await saveSession(saved.session, updatedUser);
+    }
+    return updatedUser;
+  };
+
+  const deleteAccount = async () => {
+    if (user) {
+      await apiFetch('/auth/account', { method: 'DELETE' });
+    }
+    await clearSession();
+    setUser(null);
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -82,6 +113,8 @@ export function AuthProvider({ children }) {
         signIn,
         signUp,
         signOut,
+        updateUser,
+        deleteAccount,
       }}
     >
       {children}

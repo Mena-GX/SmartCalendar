@@ -1,7 +1,8 @@
-import { StyleSheet, Text, View, Pressable, TextInput, ScrollView, Alert } from 'react-native';
+import { StyleSheet, Text, View, Pressable, TextInput, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import React, { useState } from 'react';
 import { AntDesign } from '@expo/vector-icons';
 import { useCalendar } from './CalendarContext';
+import { importCalendarApi } from './api';
 
 const COLORS = [
    '#808080', // Gray
@@ -19,9 +20,14 @@ export default function CreateCalendarScreen({navigation, route}){
 
     const [calendarName, setCalendarName] = useState('');
     const [selectedColor, setSelectedColor] = useState('#4f46e5');
+
+    const [showImport, setShowImport] = useState(false);
+    const [icsUrl, setIcsUrl] = useState('');
+    const [importing, setImporting] = useState(false);
+
     const { addCalendar } = useCalendar();
 
-    const handleCreateCalendar = () => {
+    const handleCreateCalendar = async () => {
         const trimmedName = calendarName.trim();
 
         if(!trimmedName){
@@ -32,13 +38,93 @@ export default function CreateCalendarScreen({navigation, route}){
             return;
         }
 
-        addCalendar({
-            id: `calendar-${Date.now()}`,
-            name: trimmedName,
-            color: selectedColor,
-        });
+        try {
+            await addCalendar({
+                id: `calendar-${Date.now()}`,
+                name: trimmedName,
+                color: selectedColor,
+                type: 'personal',
+            });
 
-        navigation.goBack();
+            navigation.goBack();
+        } catch (error) {
+            Alert.alert('Could Not Create Calendar', error.message || 'Please try again.');
+        }
+    };
+
+    const handleImportCalendar = async () => {
+        const trimmedUrl = icsUrl.trim();
+
+        if(!trimmedUrl) {
+            Alert.alert(
+                'Missing Calendar URL',
+                'Please enter your external calendar ICS URL.'
+            );
+            return;
+        }
+
+        let parsedUrl;
+
+        try {
+            parsedUrl = new URL(trimmedUrl);
+        } catch {
+            Alert.alert(
+                'Invalid Calendar URL.',
+                'Please enter a valid HTTPS calendar URL.'
+            );
+            return;
+        }
+
+        if(
+            parsedUrl.protocol !== 'https:' ||
+            !parsedUrl.hostname ||
+            parsedUrl.username ||
+            parsedUrl.password
+        ) {
+            Alert.alert(
+                'Invalid Calendar URL',
+                'Please enter a valid HTTPS calendar URL.',
+            );
+            return;
+        }
+
+        if (importing) return;
+
+        setImporting(true);
+
+        try {
+            const importedName =
+                calendarName.trim() ||
+                decodeURIComponent(
+                    parsedUrl.pathname.split('/').filter(Boolean).pop() || ''
+                ).replace(/\.ics$/i, '') ||
+                'Imported Calendar';
+
+            await importCalendarApi({
+                url: trimmedUrl,
+                name: importedName,
+                color: selectedColor,
+            });
+
+            Alert.alert(
+                'Calendar Imported',
+                'Your external calendar was imported successfully.',
+                [
+                    {
+                        text: 'OK',
+                        onPress: () => navigation.goBack(),
+                    },
+                ]
+            );
+        } catch (error) {
+            Alert.alert(
+                'Could Not Import Calendar',
+                error.message ||
+                    'Please check the URL and try again.'
+            );
+        } finally {
+            setImporting(false);
+        }
     };
 
     return(
@@ -51,6 +137,8 @@ export default function CreateCalendarScreen({navigation, route}){
                 <Pressable
                     style={styles.backButton}
                     onPress={() => navigation.goBack()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
                 >
                     <AntDesign name="arrow-left" size={24} color="#222"/>
                 </Pressable>
@@ -114,6 +202,83 @@ export default function CreateCalendarScreen({navigation, route}){
                         );
                     })}
                 </View>
+            </View>
+
+            <View style={styles.importSection}>
+                    <Pressable
+                        style={styles.importToggleButton}
+                        onPress={() => setShowImport(!showImport)}
+                        accessibilityRole='button'
+                        accessibilityState={{expanded: showImport}}
+                    >
+                        <AntDesign
+                            name="cloud-download"
+                            size={20}
+                            color="#4f46e5"
+                        />
+
+                        <Text style={styles.importToggleText}>
+                            Import External Calendar
+                        </Text>
+
+                        <AntDesign
+                            name={showImport ? 'up' : 'down'}
+                            size={16}
+                            color="#4f46e5"
+                        />
+                    </Pressable>
+
+                    {showImport && (
+                        <View style={styles.importPanel}>
+                            <Text style={styles.importDescription}>
+                                Paste your calendar's ICS URL
+                                to import its events into SmartCalendar
+                            </Text>
+
+                            <Text style={styles.label}>
+                                ICS Calendar URL *
+                            </Text>
+
+                            <TextInput
+                                style={styles.input}
+                                placeholder='https://example.com/calendar.ics'
+                                placeholderTextColor="#9ca3af"
+                                value={icsUrl}
+                                onChangeText={setIcsUrl}
+                                autoCapitalize='none'
+                                autoCorrect={false}
+                                keyboardType='url'
+                                inputMode='url'
+                                returnKeyType='done'
+                                editable={!importing}
+                            />
+
+                            <Pressable
+                                style={[
+                                    styles.importButton,
+                                    importing && styles.disabledButton,
+                                ]}
+                                onPress={handleImportCalendar}
+                                disabled={importing}
+                            >
+                                {importing ? (
+                                    <ActivityIndicator color="#fff"/>
+                                ) : (
+                                    <AntDesign
+                                        name='download'
+                                        size={18}
+                                        color="#fff"
+                                    />
+                                )}
+
+                                <Text style={styles.importButtonText}>
+                                    {importing
+                                        ? 'Importing...'
+                                        : 'Import Calendar'}
+                                </Text>
+                            </Pressable>
+                        </View>
+                    )}
             </View>
 
             <View style={styles.actions}>
@@ -192,6 +357,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#222',
     backgroundColor: '#fff',
+    marginBottom: 8,
   },
 
   helperText: {
@@ -252,5 +418,54 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: '#fff',
-  }
+  },
+
+  importSection: {
+    marginBottom: 28,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+
+  importToggleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 16,
+    backgroundColor: '#f9fafb',
+  },
+
+  importPanel: {
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#e5e7eb',
+  },
+
+  importDescription: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#4b5563',
+    marginBottom: 20,
+  },
+
+  importButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: '#4f46e5',
+  },
+
+  disabledButton: {
+    opacity: .6,
+  },
+  
+  importButtonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#fff',
+  },
 });

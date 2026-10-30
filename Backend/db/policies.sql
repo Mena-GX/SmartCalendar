@@ -63,7 +63,15 @@ CREATE POLICY "Allow users to read public or own calendars"
 ON public.calendars
 FOR SELECT
 TO authenticated
-USING (visibility = 'public' OR (SELECT auth.uid()) = user_id);
+USING (
+    visibility = 'public'
+    OR (SELECT auth.uid()) = user_id
+    OR (group_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.group_members gm
+        WHERE gm.group_id = calendars.group_id
+          AND gm.user_id = (SELECT auth.uid())
+    ))
+);
 
 CREATE POLICY "Allow users to insert their own calendars"
 ON public.calendars
@@ -75,14 +83,38 @@ CREATE POLICY "Allow users to update their own calendars"
 ON public.calendars
 FOR UPDATE
 TO authenticated
-USING ((SELECT auth.uid()) = user_id)
-WITH CHECK ((SELECT auth.uid()) = user_id);
+USING (
+    (SELECT auth.uid()) = user_id
+    OR (group_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.group_members gm
+        WHERE gm.group_id = calendars.group_id
+          AND gm.user_id = (SELECT auth.uid())
+          AND gm.role = 'admin'
+    ))
+)
+WITH CHECK (
+    (SELECT auth.uid()) = user_id
+    OR (group_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.group_members gm
+        WHERE gm.group_id = calendars.group_id
+          AND gm.user_id = (SELECT auth.uid())
+          AND gm.role = 'admin'
+    ))
+);
 
 CREATE POLICY "Allow users to delete their own calendars"
 ON public.calendars
 FOR DELETE
 TO authenticated
-USING ((SELECT auth.uid()) = user_id);
+USING (
+    (SELECT auth.uid()) = user_id
+    OR (group_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM public.group_members gm
+        WHERE gm.group_id = calendars.group_id
+          AND gm.user_id = (SELECT auth.uid())
+          AND gm.role = 'admin'
+    ))
+);
 
 
 -- ------------------------------------------------------------------------------
@@ -96,7 +128,15 @@ USING (
     EXISTS (
         SELECT 1 FROM public.calendars c
         WHERE c.id = events.calendar_id
-            AND (c.visibility = 'public' OR c.user_id = (SELECT auth.uid()))
+            AND (
+                c.visibility = 'public'
+                OR c.user_id = (SELECT auth.uid())
+                OR (c.group_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM public.group_members gm
+                    WHERE gm.group_id = c.group_id
+                      AND gm.user_id = (SELECT auth.uid())
+                ))
+            )
     )
 );
 
@@ -108,7 +148,14 @@ WITH CHECK (
     EXISTS (
         SELECT 1 FROM public.calendars c
         WHERE c.id = calendar_id
-            AND c.user_id = (SELECT auth.uid())
+            AND (
+                c.user_id = (SELECT auth.uid())
+                OR (c.group_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM public.group_members gm
+                    WHERE gm.group_id = c.group_id
+                      AND gm.user_id = (SELECT auth.uid())
+                ))
+            )
     )
 );
 

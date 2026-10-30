@@ -10,7 +10,7 @@ export default function EditProfileScreen({navigation}){
     const [username, setUsername] = useState(user?.username ?? '');
     const [email, setEmail] = useState(user?.email ?? '');
 
-    const handleSave = () => {
+    const handleSave = async () => {
         const trimmedName = name.trim();
         const trimmedUsername = username.trim().replace(/^@/,'');
         const trimmedEmail = email.trim();
@@ -27,18 +27,24 @@ export default function EditProfileScreen({navigation}){
             return;
         }
 
-        updateUser({
-            name: trimmedName,
-            username: trimmedUsername,
-            email: trimmedEmail,
-        });
+        try {
+            if (updateUser) {
+                await updateUser({
+                    name: trimmedName,
+                    username: trimmedUsername,
+                    email: trimmedEmail,
+                });
+            }
 
-        Alert.alert('Profile Updated', 'Your profile has been updated.', [
-            {
-                text: 'OK',
-                onPress: () => navigation.goBack(),
-            },
-        ]);
+            Alert.alert('Profile Updated', 'Your profile has been updated.', [
+                {
+                    text: 'OK',
+                    onPress: () => navigation.goBack(),
+                },
+            ]);
+        } catch (error) {
+            Alert.alert('Update Failed', error.message || 'Could not update profile.');
+        }
     };
 
     return(

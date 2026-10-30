@@ -1,5 +1,5 @@
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, new_auth_client
+from helpers import supabase, auth_required, new_auth_client, handle_db_error
 
 auth = Blueprint("auth", __name__)
 
@@ -65,12 +65,13 @@ def create_account():
             "options": {
                 "data": {
                     "name": name,
-                    "username": username
+                    "username": username,
+                    "email": email,
                 }
             }
         })
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     return {
         "message": "Account created successfully",
@@ -110,7 +111,7 @@ def edit_account():
         try:
             supabase.auth.admin.update_user_by_id(user_id, {"password": new_password})
         except Exception as e:
-            return {"error": f"Failed to update password: {str(e)}"}, 400
+            return handle_db_error(e)
 
     # 3. Apply profile updates to public.profiles & sync user metadata
     if profile_updates:
@@ -126,10 +127,7 @@ def edit_account():
             )
             updated_profile = result.data[0] if result.data else profile_updates
         except Exception as e:
-            error_str = str(e).lower()
-            if "duplicate key" in error_str or "unique" in error_str:
-                return {"error": "Username is already taken"}, 409
-            return {"error": str(e)}, 400
+            return handle_db_error(e)
     else:
         # If no profile fields changed (e.g., only password was updated), fetch current profile
         res = supabase.table("profiles").select("*").eq("id", user_id).limit(1).execute()
@@ -161,7 +159,7 @@ def delete_account():
         # 3. Permanently delete the auth user from Supabase
         supabase.auth.admin.delete_user(user_id)
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
 
     return "", 204
 
@@ -179,7 +177,10 @@ def login():
             "password": password
         })
     except Exception as e:
-        return {"error": str(e)}, 401
+        err_dict, code = handle_db_error(e)
+        if code in (400, 422):
+            return err_dict, 401
+        return err_dict, code
 
     return {
         "user": user_payload(response.user),
@@ -196,7 +197,10 @@ def refresh():
     try:
         response = new_auth_client().auth.refresh_session(refresh_token)
     except Exception as e:
-        return {"error": str(e)}, 401
+        err_dict, code = handle_db_error(e)
+        if code in (400, 422):
+            return err_dict, 401
+        return err_dict, code
 
     return {
         "user": user_payload(response.user),
@@ -210,5 +214,5 @@ def logout():
         # local scope ends only this device's session
         supabase.auth.admin.sign_out(g.access_token, "local")
     except Exception as e:
-        return {"error": str(e)}, 400
+        return handle_db_error(e)
     return "", 204

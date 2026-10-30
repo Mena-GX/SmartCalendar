@@ -12,19 +12,31 @@ CREATE TYPE calendar_visibility AS ENUM (
     'public'
 );
 
+CREATE TYPE privacy_level AS ENUM (
+    'details',
+    'category',
+    'busy',
+    'private'
+);
+
 CREATE TABLE public.calendars (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    group_id UUID REFERENCES public.groups(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     is_favorite BOOLEAN NOT NULL DEFAULT false,
     visibility calendar_visibility NOT NULL DEFAULT 'private',
+    default_privacy privacy_level NOT NULL DEFAULT 'busy',
     source TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local', 'ics_feed', 'google', 'apple')),
     sync_url TEXT,
     last_synced_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT calendar_owner_check CHECK (user_id IS NOT NULL OR group_id IS NOT NULL)
 );
 
 CREATE INDEX calendars_user_id_idx ON public.calendars (user_id);
+CREATE UNIQUE INDEX calendars_group_id_idx ON public.calendars (group_id) WHERE group_id IS NOT NULL;
 
 
 CREATE TYPE event_priorities AS ENUM (
@@ -38,6 +50,8 @@ CREATE TABLE public.events (
     external_id TEXT,
     title TEXT NOT NULL,
     description TEXT,
+    category TEXT,
+    privacy_level privacy_level DEFAULT NULL,
     start_time TIMESTAMPTZ NOT NULL,
     end_time TIMESTAMPTZ,
     location_name TEXT,
@@ -52,6 +66,8 @@ CREATE TABLE public.events (
 
 CREATE INDEX events_calendar_id_start_time_idx ON public.events (calendar_id, start_time);
 CREATE UNIQUE INDEX events_calendar_external_id_idx ON public.events (calendar_id, external_id) WHERE external_id IS NOT NULL;
+CREATE INDEX events_privacy_level_idx ON public.events (privacy_level) WHERE privacy_level IS NOT NULL;
+CREATE INDEX events_category_idx ON public.events (category) WHERE category IS NOT NULL;
 
 
 CREATE TYPE friendship_status AS ENUM (
@@ -81,6 +97,7 @@ CREATE TABLE public.groups (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     created_by UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
+    description TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -111,6 +128,10 @@ AS $$
 BEGIN
     INSERT INTO public.group_members (group_id, user_id, role)
     VALUES (NEW.id, NEW.created_by, 'admin');
+
+    INSERT INTO public.calendars (group_id, name)
+    VALUES (NEW.id, NEW.name);
+
     RETURN NEW;
 END;
 $$;

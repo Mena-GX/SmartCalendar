@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View, Pressable, FlatList } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
+import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
 export default function NotificationScreen({navigation}){
 
@@ -25,6 +26,34 @@ export default function NotificationScreen({navigation}){
             time: "3 hour ago",
         },
     ]);
+
+    const deleteNotifications = (id) => {
+        setNotifications((previousNotifications) =>
+            previousNotifications.filter(
+                (notifications) => notifications.id !== id
+            )
+        );
+    };
+
+
+    const renderRightActions = (id) => {
+        return (
+            <Pressable
+                style={styles.deleteButton}
+                onPress={() => deleteNotifications(id)}
+                accessibilityRole='button'
+                accessibilityLabel='Delete notification'
+            >
+                <Ionicons
+                    name="trash-outline"
+                    size={26}
+                    color="white"
+                />
+
+                <Text style={styles.deleteButtonText}>Delete</Text>
+            </Pressable>
+        );
+    };
 
     return(
         <View style={styles.container}>
@@ -72,27 +101,34 @@ export default function NotificationScreen({navigation}){
                 <View style={styles.container}>
                     <FlatList
                         data={notifications}
-                        keyExtractor={(item) => item.id}
+                        keyExtractor={(item) => item.id.toString()}
                         renderItem={({item}) => (
-                            <View style={styles.notificationCard}>
-                                <View style={styles.notificationCardHeader}>
+                            <Swipeable
+                                renderRightActions={() =>
+                                    renderRightActions(item.id)
+                                }
+                                overshootRight={false}
+                            >
+                                <View style={styles.notificationCard}>
+                                    <View style={styles.notificationCardHeader}>
+                                        <Text 
+                                        style={styles.notificationTitle}
+                                        numberOfLines={2}
+                                        ellipsizeMode='tail'>
+                                            {item.title}
+                                        </Text>
+
+                                        <Text style={styles.notificationTime}>{item.time}</Text>
+                                    </View>
+
                                     <Text 
-                                    style={styles.notificationTitle}
+                                    style={styles.notificationMessage}
                                     numberOfLines={2}
                                     ellipsizeMode='tail'>
-                                        {item.title}
+                                        {item.message}
                                     </Text>
-
-                                    <Text style={styles.notificationTime}>{item.time}</Text>
                                 </View>
-
-                                <Text 
-                                style={styles.notificationMessage}
-                                numberOfLines={2}
-                                ellipsizeMode='tail'>
-                                    {item.message}
-                                </Text>
-                            </View>
+                            </Swipeable> 
                         )}
                     />
                 </View> 
@@ -184,5 +220,22 @@ const styles = StyleSheet.create({
   notificationMessage: {
     fontSize:12,
     marginLeft: 20,
-  }
+  },
+
+  deleteButton: {
+    width: 90,
+    height: 80,
+    backgroundColor: '#e53935',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 10,
+    borderRadius: 8,
+  },
+
+  deleteButtonText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
+  },
 });
