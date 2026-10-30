@@ -232,6 +232,7 @@ const addGroup = (group) => {
             group.owner_id ?? user?.id ?? user?.user_id ?? 'guest-owner'
         ),
         name: user?.name || user?.username || 'You',
+        role: 'admin',
     };
 
     setGroups((previous) => {
@@ -446,6 +447,7 @@ const addGroup = (group) => {
                 description,
                 createdAt: new Date().toISOString(),
                 image: null,
+                role: 'admin',
                 members: [],
             };
 
@@ -507,6 +509,40 @@ const addGroup = (group) => {
         return newMember;
     };
 
+
+    // Remove a member from a group.
+    // Signed-in users use the backend; guests update local state.
+    const removeGroupMember = async (groupId, memberId) => {
+        if (user) {
+            await apiFetch(
+                `/groups/${groupId}/members/${memberId}`,
+                { method: 'DELETE' }
+            );
+
+            // Reload membership and permissions from backend
+            await refreshGroups();
+            return;
+        }
+
+        // Guest-mode test members only
+        setGroups((previous) =>
+            previous.map((group) => {
+                if (String(group.id) !== String(groupId)) {
+                    return group;
+                }
+
+                return {
+                    ...group,
+                    members: (group.members || []).filter(
+                        (member) =>
+                            String(member.id) !== String(memberId)
+                    ),
+                };
+            })
+        );
+    };
+
+
     // Share a personal calendar with a group
     const shareCalendarWithGroup = (groupId, calendarId, permission = 'view') => {
         // Only allow valid permissions
@@ -542,6 +578,7 @@ const addGroup = (group) => {
                 const updatedShare = {
                     calendarId: String(calendarId),
                     permission,
+                    ownerId: String(user?.id ?? user?.user_id ?? 'guest-owner'),
                 };
 
                 return {
@@ -549,7 +586,7 @@ const addGroup = (group) => {
                     sharedCalendars: existingShare
                         ? sharedCalendars.map((item) =>
                             String(item.calendarId) === String(calendarId)
-                                ? { ...item, permission }
+                                ? { ...item, ...updatedShare }
                                 : item
                         )
                         : [...sharedCalendars, updatedShare],
@@ -557,6 +594,119 @@ const addGroup = (group) => {
             })
         );
     };
+
+
+    // Promote a group member to admin
+    const makeGroupAdmin = async (groupId, memberId) => {
+        if (user) {
+            // Real user: update role through the backend
+            await apiFetch(`/groups/${groupId}/members/${memberId}`, {
+                method: 'PUT',
+                body: { role: 'admin' },
+            });
+
+            await refreshGroups();
+            return;
+        }
+
+        // Guest mode: update test member locally
+        setGroups((previous) =>
+            previous.map((group) =>
+                String(group.id) === String(groupId)
+                    ? {
+                        ...group,
+                        members: (group.members || []).map((member) =>
+                            String(member.id) === String(memberId)
+                                ? { ...member, role: 'admin' }
+                                : member
+                        ),
+                    }
+                    : group
+            )
+        );
+    };
+
+    // TEMPORARY: Demote a guest test admin
+    const removeTestAdmin = (groupId, memberId) => {
+        if (user || !__DEV__) {
+            throw new Error('Temporary guest testing only.');
+        }
+
+        if (String(memberId) === 'guest-owner') {
+            throw new Error('Cannot demote the group creator.');
+        }
+
+        setGroups((previous) =>
+            previous.map((group) =>
+                String(group.id) === String(groupId)
+                    ? {
+                        ...group,
+                        members: (group.members || []).map((member) =>
+                            String(member.id) === String(memberId)
+                                ? { ...member, role: 'member' }
+                                : member
+                        ),
+                    }
+                    : group
+            )
+        );
+    };
+
+
+    const leaveGroup = async (groupId) => {
+        if (!user) {
+            throw new Error('Guest groups cannot be left. Delete the test group instead.');
+        }
+
+        // Remove the signed-in user's membership
+        await removeGroupMember(groupId, user.id ?? user.user_id);
+    };
+
+    const deleteGroup = async (groupId) => {
+        if (user) {
+            // Delete from the backend first
+            await apiFetch(`/groups/${groupId}`, {
+                method: 'DELETE',
+            });
+        }
+
+        // Remove the group locally
+        setGroups((previous) =>
+            previous.filter(
+                (group) => String(group.id) !== String(groupId)
+            )
+        );
+
+        // Remove its associated group calendar
+        const groupCalendarIds = calendarsRef.current
+            .filter(
+                (calendar) =>
+                    calendar.type === 'group' &&
+                    String(calendar.groupId) === String(groupId)
+            )
+            .map((calendar) => String(calendar.id));
+
+        setCalendars((previous) =>
+            previous.filter(
+                (calendar) =>
+                    !(
+                        calendar.type === 'group' &&
+                        String(calendar.groupId) === String(groupId)
+                    )
+            )
+        );
+
+        setSelectedCalendarIds((previous) =>
+            previous.filter(
+                (id) => !groupCalendarIds.includes(String(id))
+            )
+        );
+
+        if (user) {
+            await refreshGroups();
+        }
+    };
+
 
     // Remove an imported calendar from a group without deleting its events
     const unshareCalendarFromGroup = (groupId, calendarId) => {
@@ -678,7 +828,7 @@ const addGroup = (group) => {
 
         setCalendars((previous) =>
             previous.filter(
-                (calendar) => 
+                (calendar) =>
                     !(
                         idsToDelete.has(String(calendar.id)) &&
                         calendar.type === 'personal' &&
@@ -749,7 +899,7 @@ const addGroup = (group) => {
     return (
         <CalendarContext.Provider
             value={{
-                calendars, 
+                calendars,
                 addCalendar,
                 updateCalendar,
                 deleteCalendars,
@@ -761,10 +911,15 @@ const addGroup = (group) => {
                 createGroup,
                 refreshGroups,
                 addGroupMember,
+                removeGroupMember,
+                makeGroupAdmin,
+                removeTestAdmin,
+                leaveGroup,
+                deleteGroup,
                 shareCalendarWithGroup,
                 unshareCalendarFromGroup,
                 addGroupCalendar,
-                selectedCalendarIds, 
+                selectedCalendarIds,
                 toggleCalendar,
             }}
         >
