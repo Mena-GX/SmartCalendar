@@ -35,6 +35,12 @@ def not_admin(group_id, action):
     return {"error": f"you must be an admin of group {group_id} to {action}"}, 403
 
 
+def favorite_target_missing(group_id):
+    # only runs on failure, to tell a missing group apart from a non-member
+    _, error = load_group(group_id)
+    return error or not_member(group_id, "favorite it")
+
+
 def json_body():
     """Returns (data, None) or (None, error response) when the body isn't a JSON object."""
     data = request.get_json(silent=True)
@@ -269,39 +275,37 @@ def favorite_group(group_id):
     - DELETE: Sets is_favorite to false.
     Any member of the group can favorite/unfavorite for themselves.
     """
-    _, error = load_group(group_id)
-    if error:
-        return error
+    if not is_uuid(group_id):
+        return invalid_uuid("group_id", group_id)
 
-    membership = get_group_membership(group_id, g.current_user.id)
-    if not membership:
-        return not_member(group_id, "favorite it")
-
+    data = request.get_json(silent=True)
+    is_fav = None
     if request.method == "DELETE":
         is_fav = False
+    elif isinstance(data, dict) and "is_favorite" in data:
+        if not isinstance(data["is_favorite"], bool):
+            return {"error": f"is_favorite in request body must be true or false, got {data['is_favorite']!r}"}, 400
+        is_fav = data["is_favorite"]
     elif request.method == "POST":
-        data = request.get_json(silent=True) or {}
-        if "is_favorite" in data:
-            if not isinstance(data["is_favorite"], bool):
-                return {"error": "is_favorite must be a boolean"}, 400
-            is_fav = data["is_favorite"]
-        else:
-            is_fav = True
-    else:  # PUT
-        data = request.get_json(silent=True)
-        if isinstance(data, dict) and "is_favorite" in data:
-            if not isinstance(data["is_favorite"], bool):
-                return {"error": "is_favorite must be a boolean"}, 400
-            is_fav = data["is_favorite"]
-        else:
-            is_fav = not bool(membership.get("is_favorite", False))
+        is_fav = True
+
+    # only a bodyless PUT toggle needs the current value
+    if is_fav is None:
+        membership = get_group_membership(group_id, g.current_user.id)
+        if not membership:
+            return favorite_target_missing(group_id)
+        is_fav = not bool(membership.get("is_favorite", False))
 
     try:
-        supabase.table("group_members").update({
+        res = supabase.table("group_members").update({
             "is_favorite": is_fav
         }).eq("group_id", group_id).eq("user_id", g.current_user.id).execute()
     except Exception as e:
         return handle_db_error(e, "update group favorite")
+
+    # no row updated means no membership, so membership is checked without a separate read
+    if not res.data:
+        return favorite_target_missing(group_id)
 
     return {
         "group_id": group_id,
