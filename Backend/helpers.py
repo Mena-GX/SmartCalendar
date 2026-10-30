@@ -109,6 +109,7 @@ def fetch_group(group_id):
     return res.data[0] if res.data else None
 
 
+
 def get_group_membership(group_id, user_id):
     """Fetches a membership row for a given group and user, or None."""
     if not is_uuid(group_id) or not is_uuid(user_id):
@@ -133,3 +134,16 @@ def is_group_admin(group_id, user_id):
     """Returns True if user_id is an admin of group_id, else False."""
     membership = get_group_membership(group_id, user_id)
     return bool(membership and membership.get("role") == "admin")
+
+def fetch_friendship(friendship_id):
+    """Fetches a friendship row by ID"""
+    if not is_uuid(friendship_id):
+        return None
+    res = (
+        supabase.table("friendships")
+        .select("id, sender_id, receiver_id, status, created_at")
+        .eq("id", friendship_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
