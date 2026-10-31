@@ -107,7 +107,7 @@ export function FriendsProvider({ children }) {
                 );
 
                 const incoming = mappedRequests.filter(
-                    (request) = request.receiverId === currentUserId
+                    (request) => request.receiverId === currentUserId
                 );
 
                 setFriends(mappedFriends);

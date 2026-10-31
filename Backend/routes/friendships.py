@@ -39,25 +39,37 @@ def get_friends():
 @friendships.get('/requests')
 @auth_required
 def get_friend_requests():
-    """List pending incoming friend requests with sender profile."""
+    """List pending friend requests (incoming and/or outgoing) with user profiles."""
     user_id = g.current_user.id
+    req_type = request.args.get("type", "all").lower()
+
+    query = (
+        supabase.table("friendships")
+        .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username), receiver:profiles!receiver_id(id, name, username)")
+        .eq("status", "pending")
+    )
+
+    if req_type == "incoming":
+        query = query.eq("receiver_id", user_id)
+    elif req_type == "outgoing":
+        query = query.eq("sender_id", user_id)
+    else:
+        query = query.or_(f"sender_id.eq.{user_id},receiver_id.eq.{user_id}")
+
     try:
-        res = (
-            supabase.table("friendships")
-            .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username)")
-            .eq("status", "pending")
-            .eq("receiver_id", user_id)
-            .order("created_at", desc=True)
-            .execute()
-        )
+        res = query.order("created_at", desc=True).execute()
     except Exception as e:
         return handle_db_error(e, "select friend requests")
 
     requests_data = []
     for row in res.data or []:
+        is_sender = str(row.get("sender_id")) == str(user_id)
+        other_profile = row.get("receiver") if is_sender else row.get("sender")
         requests_data.append({
             **row,
+            "friend": other_profile or {},
             "sender": row.get("sender") or {},
+            "receiver": row.get("receiver") or {},
         })
 
     return {"friendships": requests_data}, 200
@@ -114,6 +126,22 @@ def send_friend_request():
                 return {
                     "friendship": updated.data[0] if updated.data else {**existing_row, "status": "accepted"},
                     "message": "Friendship accepted successfully",
+                }, 200
+            elif existing_row["status"] == "rejected":
+                # Reactivate a previously rejected request
+                updated = (
+                    supabase.table("friendships")
+                    .update({
+                        "sender_id": user_id,
+                        "receiver_id": receiver_id,
+                        "status": status,
+                    })
+                    .eq("id", existing_row["id"])
+                    .execute()
+                )
+                return {
+                    "friendship": updated.data[0] if updated.data else {**existing_row, "sender_id": user_id, "receiver_id": receiver_id, "status": status},
+                    "message": "Friend request sent",
                 }, 200
             else:
                 return {
