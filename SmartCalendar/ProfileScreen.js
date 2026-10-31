@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Pressable, Image, Alert } from 'react-native';
+import { StyleSheet, Text, View, Pressable, Image, Alert, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Entypo from '@expo/vector-icons/Entypo';
 import * as ImagePicker from 'expo-image-picker';
@@ -8,10 +8,11 @@ import { useAuth } from './AuthContext';
 import { useFriends } from './FriendsContext';
 
 export default function ProfileScreen({navigation}){
-    const { user, signOut, deleteAccount } = useAuth();
+    const { user, signOut, deleteAccount, updateAvatar } = useAuth();
     const { friends } = useFriends();
 
     const [profileImage, setProfileImage] = useState(null);
+    const [isUploading, setIsUploading] = useState(false);
 
     const handleChooseProfilePicture = async () => {
         try {
@@ -30,10 +31,28 @@ export default function ProfileScreen({navigation}){
                 allowsEditing: true,
                 aspect: [1,1],
                 quality: 0.8,
+                base64: true,
             });
 
             if (!result.canceled && result.assets?.length > 0){
-                setProfileImage(result.assets[0].uri);
+                const asset = result.assets[0];
+                setProfileImage(asset.uri);
+
+                if (asset.base64 && updateAvatar) {
+                    try {
+                        setIsUploading(true);
+                        const mime = asset.mimeType || 'image/jpeg';
+                        const dataUri = `data:${mime};base64,${asset.base64}`;
+                        await updateAvatar(dataUri);
+                    } catch (uploadError) {
+                        Alert.alert(
+                            'Upload Failed',
+                            uploadError.message || 'Could not save profile picture to server.'
+                        );
+                    } finally {
+                        setIsUploading(false);
+                    }
+                }
             }
 
         } catch (error) {
@@ -109,11 +128,19 @@ export default function ProfileScreen({navigation}){
                     source={
                         profileImage
                         ? {uri: profileImage}
+                        : user?.avatar_url
+                        ? {uri: user.avatar_url}
                         : require('./default_profile_image.png')
                     }
                     style={styles.image}
                     resizeMode='cover'
                 />
+
+                {isUploading && (
+                    <View style={styles.uploadingOverlay}>
+                        <ActivityIndicator size="small" color="#fff" />
+                    </View>
+                )}
 
                 {/* <View style={styles.cameraIcon}>
                     <Ionicons
@@ -225,18 +252,16 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     width: 150,
     height: 150,
-    borderRadius: '50%',
-    alignSelf: 'center',
-  },
-
-  profilePicture: {
-    marginTop: 80,
-    marginBottom: 15,
-    overflow: 'hidden',
-    width: 150,
-    height: 150,
     borderRadius: 75,
     alignSelf: 'center',
+    position: 'relative',
+  },
+
+  uploadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   image: {

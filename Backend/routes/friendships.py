@@ -11,7 +11,7 @@ def get_friends():
     try:
         res = (
             supabase.table("friendships")
-            .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username), receiver:profiles!receiver_id(id, name, username)")
+            .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username, avatar_url), receiver:profiles!receiver_id(id, name, username, avatar_url)")
             .eq("status", "accepted")
             .or_(f"sender_id.eq.{user_id},receiver_id.eq.{user_id}")
             .order("created_at", desc=True)
@@ -45,7 +45,7 @@ def get_friend_requests():
 
     query = (
         supabase.table("friendships")
-        .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username), receiver:profiles!receiver_id(id, name, username)")
+        .select("id, sender_id, receiver_id, status, created_at, sender:profiles!sender_id(id, name, username, avatar_url), receiver:profiles!receiver_id(id, name, username, avatar_url)")
         .eq("status", "pending")
     )
 

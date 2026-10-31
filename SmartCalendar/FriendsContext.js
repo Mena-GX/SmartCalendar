@@ -45,7 +45,9 @@ function mapFriendship(row, currentUserId) {
         friendshipId: String(row.id ?? row.friendship_id ?? ''),
         name: otherPerson.name || 'Friend',
         username: otherPerson.username || 'user',
-        profilePicture: defaultProfilePicture,
+        profilePicture: otherPerson.avatar_url
+            ? { uri: otherPerson.avatar_url }
+            : defaultProfilePicture,
         status: row.status || 'pending',
         createdAt: row.created_at || null,
     };

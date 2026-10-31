@@ -251,12 +251,16 @@ export function fromApiFriend(row, currentUserId) {
   const isSender = String(row.sender_id) === String(currentUserId);
   const friendId = friendProfile.id || (isSender ? row.receiver_id : row.sender_id);
 
+  const profilePicture = friendProfile.avatar_url
+    ? { uri: friendProfile.avatar_url }
+    : defaultProfilePicture;
+
   return {
     id: String(friendId),
     friendshipId: String(row.id || row.friendship_id || ''),
     name: friendProfile.name || 'Friend',
     username: friendProfile.username || 'user',
-    profilePicture: defaultProfilePicture,
+    profilePicture,
     status: row.status || 'accepted',
     createdAt: row.created_at,
   };
@@ -297,6 +301,24 @@ export async function deleteFriendshipApi(friendshipOrUserId) {
 export async function getFriendshipStatusApi(userId) {
   const data = await apiFetch(`/friendships/status/${userId}`);
   return data;
+}
+
+export async function uploadAvatarApi(avatarData) {
+  const data = await apiFetch('/users/avatar', {
+    method: 'POST',
+    body: { avatar: avatarData },
+  });
+  return data;
+}
+
+export async function deleteAvatarApi() {
+  return await apiFetch('/users/avatar', {
+    method: 'DELETE',
+  });
+}
+
+export async function getAvatarApi(userId = 'me') {
+  return await apiFetch(`/users/${userId}/avatar`);
 }
 
 

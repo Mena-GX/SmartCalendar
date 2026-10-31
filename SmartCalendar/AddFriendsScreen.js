@@ -19,7 +19,9 @@ export default function AddFriendsScreen(){
     //show all matching users, even those already friended
     const filteredUsers = results.map((person) => ({
         ...person,
-        profilePicture: defaultProfilePicture,
+        profilePicture: person.avatar_url
+            ? { uri: person.avatar_url }
+            : defaultProfilePicture,
     }));
 
     const handleAddFriend = async (person) => {

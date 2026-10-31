@@ -27,7 +27,7 @@ def view_account():
     try:
         profile = (
             supabase.table("profiles")
-            .select("id, username, email, name, created_at")
+            .select("id, username, email, name, avatar_url, created_at")
             .eq("id", user.id)
             .single()
             .execute()
@@ -41,6 +41,7 @@ def view_account():
                 "email": user.email,
                 "username": user.user_metadata.get("username") if user.user_metadata else None,
                 "name": user.user_metadata.get("name") if user.user_metadata else None,
+                "avatar_url": user.user_metadata.get("avatar_url") if user.user_metadata else None,
                 "created_at": user.created_at
             }
         }, 200

@@ -11,6 +11,8 @@ import {
   loadSession,
   saveSession,
   setSessionExpiredHandler,
+  uploadAvatarApi,
+  deleteAvatarApi,
 } from './api';
 
 const AuthContext = createContext(null);
@@ -97,6 +99,34 @@ export function AuthProvider({ children }) {
     return updatedUser;
   };
 
+  const updateAvatar = async (avatarDataUri) => {
+    const data = await uploadAvatarApi(avatarDataUri);
+    const avatarUrl = data?.avatar_url || avatarDataUri;
+    const updatedUser = {
+      ...(user || {}),
+      avatar_url: avatarUrl,
+    };
+    setUser(updatedUser);
+    const saved = await loadSession();
+    if (saved?.session) {
+      await saveSession(saved.session, updatedUser);
+    }
+    return avatarUrl;
+  };
+
+  const deleteAvatar = async () => {
+    await deleteAvatarApi();
+    const updatedUser = {
+      ...(user || {}),
+      avatar_url: null,
+    };
+    setUser(updatedUser);
+    const saved = await loadSession();
+    if (saved?.session) {
+      await saveSession(saved.session, updatedUser);
+    }
+  };
+
   const deleteAccount = async () => {
     if (user) {
       await apiFetch('/auth/account', { method: 'DELETE' });
@@ -114,6 +144,8 @@ export function AuthProvider({ children }) {
         signUp,
         signOut,
         updateUser,
+        updateAvatar,
+        deleteAvatar,
         deleteAccount,
       }}
     >
