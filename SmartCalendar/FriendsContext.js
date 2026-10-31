@@ -58,6 +58,8 @@ function mapFriendship(row, currentUserId) {
 
 export function FriendsProvider({ children }) {
     const { user } = useAuth();
+    const currentUserId = user?.id ?? user?.user_id ?? null;
+
     const [friends, setFriends] = useState([]);
     const [sentRequests, setSentRequests] = useState([]);
     const [pendingRequests, setPendingRequests] = useState([]);
@@ -67,7 +69,7 @@ export function FriendsProvider({ children }) {
 
     // Fetch friends list from backend (cached for 30s & deduplicated)
     const refreshFriends = useCallback(async (options = {}) => {
-        if (!user) return;
+        if (!currentUserId) return;
         const force = options?.force === true;
 
         const now = Date.now();
@@ -81,7 +83,7 @@ export function FriendsProvider({ children }) {
 
         const fetchPromise = (async () => {
             try {
-                const currentUserId = String(getUserId(user));
+                const userIdStr = String(currentUserId);
 
                 const [friendshipRows, requestRows] = await Promise.all([
                     fetchFriendsApi(),
@@ -89,13 +91,13 @@ export function FriendsProvider({ children }) {
                 ]);
 
                 const mappedFriends = friendshipRows
-                    .map((row) => mapFriendship(row, currentUserId))
+                    .map((row) => mapFriendship(row, userIdStr))
                     .filter((friend) => friend.status === 'accepted');
 
                 const mappedRequests = requestRows
                     .filter((row) => row.status === 'pending')
                     .map((row) => ({
-                        ...mapFriendship(row, currentUserId),
+                        ...mapFriendship(row, userIdStr),
                         senderId: String(
                             row.sender_id ?? row.sender?.id ?? ''
                         ),
@@ -105,11 +107,11 @@ export function FriendsProvider({ children }) {
                     }));
 
                 const outgoing = mappedRequests.filter(
-                    (request) => request.senderId === currentUserId
+                    (request) => request.senderId === userIdStr
                 );
 
                 const incoming = mappedRequests.filter(
-                    (request) => request.receiverId === currentUserId
+                    (request) => request.receiverId === userIdStr
                 );
 
                 setFriends(mappedFriends);
@@ -129,11 +131,11 @@ export function FriendsProvider({ children }) {
 
         inFlightPromiseRef.current = fetchPromise;
         return fetchPromise;
-    }, [user]);
+    }, [currentUserId]);
 
     // Refresh friends when signed-in user changes or mounts
     useEffect(() => {
-        if (user) {
+        if (currentUserId) {
             lastFetchedAtRef.current = 0;
             refreshFriends({ force: true });
         } else {
@@ -143,7 +145,7 @@ export function FriendsProvider({ children }) {
             lastFetchedAtRef.current = 0;
             inFlightPromiseRef.current = null;
         }
-    }, [user, refreshFriends]);
+    }, [currentUserId, refreshFriends]);
 
     const addFriend = async (person) => {
         if (!user) {

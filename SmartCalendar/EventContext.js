@@ -37,13 +37,15 @@ export function EventProvider({ children }) {
   // Keep guest storage operations in order.
   const guestQueue = useRef(Promise.resolve());
 
-  // Load events when the user changes.
+  const userId = user?.id ?? user?.user_id ?? null;
+
+  // Load events when the user account changes.
   useEffect(() => {
     let active = true;
 
     setEvents([]);
 
-    if (!user) {
+    if (!userId) {
       // Guest mode: load events from local storage.
       const load = guestQueue.current.then(async () => {
         const savedEvents = await AsyncStorage.getItem(
@@ -84,7 +86,7 @@ export function EventProvider({ children }) {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [userId]);
 
   // Save changes to guest events locally.
   const updateGuestStorage = (change) => {

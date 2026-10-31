@@ -88,6 +88,7 @@ const addMemberWithColor = (members, member) => {
 
 export function CalendarProvider({children}){
     const { user } = useAuth();
+    const userId = user?.id ?? user?.user_id ?? null;
     //temp list to get the UI working
     const [calendars, setCalendars] = useState([
         {
@@ -446,7 +447,7 @@ const addGroup = (group) => {
 
     // Load the signed-in user's calendars from the backend (deduplicated & cached for 30s)
     const refreshCalendars = useCallback(async (options) => {
-        if (!user) return;
+        if (!userId) return;
         const force = options?.force === true;
 
         const now = Date.now();
@@ -471,11 +472,11 @@ const addGroup = (group) => {
 
         inFlightCalendarsPromiseRef.current = fetchPromise;
         return fetchPromise;
-    }, [user, mergeServerCalendars]);
+    }, [userId, mergeServerCalendars]);
 
     // Load the signed-in user's groups from the backend (deduplicated & cached for 30s)
     const refreshGroups = useCallback(async (options) => {
-        if (!user) return;
+        if (!userId) return;
         const force = options?.force === true;
 
         const now = Date.now();
@@ -500,17 +501,17 @@ const addGroup = (group) => {
 
         inFlightGroupsPromiseRef.current = fetchPromise;
         return fetchPromise;
-    }, [user, mergeServerGroups]);
+    }, [userId, mergeServerGroups]);
 
     // Wait for saved data first so it doesn't overwrite the fresh calendars & groups
     useEffect(() => {
         if (loaded) {
-            if (user) {
+            if (userId) {
                 refreshCalendars();
                 refreshGroups();
             }
         }
-    }, [loaded, user, refreshCalendars, refreshGroups]);
+    }, [loaded, userId, refreshCalendars, refreshGroups]);
 
     // Create a group on the backend, or locally in guest mode
     const createGroup = async ({ name, description }) => {
