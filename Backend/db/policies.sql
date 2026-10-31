@@ -6,6 +6,10 @@ ALTER TABLE public.groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notification_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_invitations ENABLE ROW LEVEL SECURITY;
 
 
 -- ------------------------------------------------------------------------------
@@ -425,3 +429,84 @@ ON public.notifications
 FOR DELETE
 TO authenticated
 USING (user_id = (SELECT auth.uid()));
+
+
+-- ------------------------------------------------------------------------------
+-- 11. Push Tokens Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can manage their own push tokens"
+ON public.push_tokens
+FOR ALL
+TO authenticated
+USING (user_id = (SELECT auth.uid()))
+WITH CHECK (user_id = (SELECT auth.uid()));
+
+
+-- ------------------------------------------------------------------------------
+-- 12. Notification Preferences Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can view their own notification preferences"
+ON public.notification_preferences
+FOR SELECT
+TO authenticated
+USING (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Users can update their own notification preferences"
+ON public.notification_preferences
+FOR ALL
+TO authenticated
+USING (user_id = (SELECT auth.uid()))
+WITH CHECK (user_id = (SELECT auth.uid()));
+
+
+-- ------------------------------------------------------------------------------
+-- 13. Group Invitations Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can view invitations they received or sent"
+ON public.group_invitations
+FOR SELECT
+TO authenticated
+USING (
+    invited_user_id = (SELECT auth.uid())
+    OR invited_by = (SELECT auth.uid())
+    OR public.is_group_admin(group_id)
+);
+
+CREATE POLICY "Admins and members can create group invitations"
+ON public.group_invitations
+FOR INSERT
+TO authenticated
+WITH CHECK (
+    invited_by = (SELECT auth.uid())
+    AND public.is_group_member(group_id)
+);
+
+CREATE POLICY "Invitees can respond or admins can update invitations"
+ON public.group_invitations
+FOR UPDATE
+TO authenticated
+USING (
+    invited_user_id = (SELECT auth.uid())
+    OR public.is_group_admin(group_id)
+)
+WITH CHECK (
+    invited_user_id = (SELECT auth.uid())
+    OR public.is_group_admin(group_id)
+);
+
+
+-- ------------------------------------------------------------------------------
+-- 14. App Invitations Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can view their sent app invitations"
+ON public.app_invitations
+FOR SELECT
+TO authenticated
+USING (inviter_id = (SELECT auth.uid()));
+
+CREATE POLICY "Users can create app invitations"
+ON public.app_invitations
+FOR INSERT
+TO authenticated
+WITH CHECK (inviter_id = (SELECT auth.uid()));
+
