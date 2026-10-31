@@ -7,6 +7,7 @@ from routes.calendars import calendars
 from routes.groups import groups
 from routes.friendships import friendships
 from routes.users import users
+from routes.notifications import notifications
 
 # ==============================================================================
 # Logging Configuration
@@ -25,6 +26,7 @@ app.register_blueprint(calendars, url_prefix='/calendars')
 app.register_blueprint(groups, url_prefix='/groups')
 app.register_blueprint(friendships, url_prefix='/friendships')
 app.register_blueprint(users, url_prefix='/users')
+app.register_blueprint(notifications, url_prefix='/notifications')
 
 @app.route('/')
 def index():
