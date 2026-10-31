@@ -9,9 +9,10 @@ import React, {
 import { useAuth } from './AuthContext';
 import {
     fetchFriendsApi,
+    fetchFriendRequestsApi,
     sendFriendRequestApi,
+    respondFriendRequestApi,
     deleteFriendshipApi,
-    fromApiFriend,
 } from './api';
 
 const defaultProfilePicture = require('./default_profile_image.png');
@@ -19,10 +20,45 @@ const STALE_TIME_MS = 30000; // 30 seconds
 
 const FriendsContext = createContext(null);
 
+function mapFriendship(row, currentUserId) {
+    const senderId = String(row.sender_id ?? row.sender?.id ?? '');
+    const receiverId = String(row.receiver_id ?? row.receiver?.id ?? '');
+    const userId = String(currentUserId);
+
+    let otherPerson;
+
+    if(senderId === userId){
+        otherPerson = row.receiver || row.friend || {};
+    } else if (receiverId === userId){
+        otherPerson = row.sender || row.friend || {};
+    } else {
+        otherPerson = row.friend || row.receiver || row.sender || {};
+    }
+
+    const otherPersonId = 
+        otherPerson.id ??
+        otherPerson.user_id ??
+        (senderId === userId ? receiverId : senderId);
+
+    return {
+        id: String(otherPersonId),
+        friendshipId: String(row.id ?? row.friendship_id ?? ''),
+        name: otherPerson.name || 'Friend',
+        username: otherPerson.username || 'user',
+        profilePicture: defaultProfilePicture,
+        status: row.status || 'pending',
+        createdAt: row.created_at || null,
+    };
+
+}
+
+ const getUserId = (user) => user?.id ?? user?.user_id;
+
 export function FriendsProvider({ children }) {
     const { user } = useAuth();
     const [friends, setFriends] = useState([]);
-    const [sentRequestIds, setSentRequestIds] = useState([]);
+    const [sentRequests, setSentRequests] = useState([]);
+    const [pendingRequests, setPendingRequests] = useState([]);
 
     const lastFetchedAtRef = useRef(0);
     const inFlightPromiseRef = useRef(null);
@@ -43,15 +79,47 @@ export function FriendsProvider({ children }) {
 
         const fetchPromise = (async () => {
             try {
-                const serverFriendships = await fetchFriendsApi();
-                const currentUserId = user.id ?? user.user_id;
-                const mapped = serverFriendships.map((row) =>
-                    fromApiFriend(row, currentUserId)
+                const currentUserId = String(getUserId(user));
+
+                const [friendshipRows, requestRows] = await Promise.all([
+                    fetchFriendsApi(),
+                    fetchFriendRequestsApi(),
+                ]);
+
+                const mappedFriends = friendshipRows
+                    .map((row) => mapFriendship(row, currentUserId))
+                    .filter((friend) => friend.status === 'accepted');
+
+                const mappedRequests = requestRows
+                    .filter((row) => row.status === 'pending')
+                    .map((row) => ({
+                        ...mapFriendship(row, currentUserId),
+                        senderId: String(
+                            row.sender_id ?? row.sender?.id ?? ''
+                        ),
+                        receiverId: String(
+                            row.receiver_id ?? row.receiver?.id ?? ''
+                        ),
+                    }));
+
+                const outgoing = mappedRequests.filter(
+                    (request) => request.senderId === currentUserId
                 );
-                setFriends(mapped);
+
+                const incoming = mappedRequests.filter(
+                    (request) = request.receiverId === currentUserId
+                );
+
+                setFriends(mappedFriends);
+                setSentRequests(outgoing);
+                setPendingRequests(incoming);
+
                 lastFetchedAtRef.current = Date.now();
             } catch (error) {
-                console.error('Failed to load friends:', error.message);
+                console.error(
+                    'Failed to load friends and requests:',
+                    error.message
+                );
             } finally {
                 inFlightPromiseRef.current = null;
             }
@@ -64,96 +132,104 @@ export function FriendsProvider({ children }) {
     // Refresh friends when signed-in user changes or mounts
     useEffect(() => {
         if (user) {
+            lastFetchedAtRef.current = 0;
             refreshFriends({ force: true });
         } else {
             setFriends([]);
-            setSentRequestIds([]);
+            setSentRequests([]);
+            setPendingRequests([]);
+            lastFetchedAtRef.current = 0;
+            inFlightPromiseRef.current = null;
         }
     }, [user, refreshFriends]);
 
     const addFriend = async (person) => {
-        const friendObj = {
-            ...person,
-            id: String(person.id),
-            name: person.name,
-            username: person.username,
-            profilePicture: person.profilePicture || defaultProfilePicture,
-        };
-
-        if (user) {
-            try {
-                setSentRequestIds((prev) => [...prev, String(person.id)]);
-                const res = await sendFriendRequestApi(person.id, 'pending');
-                lastFetchedAtRef.current = Date.now();
-
-                // If mutually accepted, append to accepted friends list
-                if (res?.status === 'accepted') {
-                    setFriends((currentFriends) => {
-                        const alreadyFriends = currentFriends.some(
-                            (friend) => String(friend.id) === String(person.id)
-                        );
-                        if (alreadyFriends) return currentFriends;
-                        return [...currentFriends, friendObj];
-                    });
-                }
-                return res || { status: 'pending' };
-            } catch (error) {
-                console.error('Failed to send friend request on backend:', error.message);
-                setSentRequestIds((prev) =>
-                    prev.filter((id) => id !== String(person.id))
-                );
-                throw error;
-            }
+        if (!user) {
+            throw new Error('You must be logged in to add friends');
         }
 
-        // Guest mode: update locally
-        setFriends((currentFriends) => {
-            const alreadyFriends = currentFriends.some(
-                (friend) => String(friend.id) === String(person.id)
-            );
+        try {
+            const response = await sendFriendRequestApi(person.id, 'pending');
 
-            if (alreadyFriends) {
-                return currentFriends;
-            }
+            await refreshFriends({force: true});
 
-            return [...currentFriends, friendObj];
-        });
+            return response || { status: 'pending'};
+        } catch (error) {
+            console.error('Failed to send friend request:', error.message);
+            throw error;
+        }
+    };
 
-        return { status: 'accepted', friend: friendObj };
+    const acceptFriendRequest = async (friendshipId) => {
+        try {
+            await respondFriendRequestApi(friendshipId, true);
+            await refreshFriends({force: true});
+        } catch (error) {
+            console.error('Failed to accept friend request:', error.message);
+            throw error;
+        }
+    };
+
+    const declineFriendRequest = async (friendshipId) => {
+        try{
+            await respondFriendRequestApi(friendshipId, false);
+            await refreshFriends({force: true});
+        } catch (error) {
+            console.error('Failed to decline friend request:', error.message);
+            throw error;
+        }
     };
 
     const removeFriend = async (friendIds) => {
-        const idsToRemove = (Array.isArray(friendIds) ? friendIds : [friendIds]).map(String);
+        const idsToRemove = (
+            Array.isArray(friendIds) ? friendIds : [friendIds]
+        ).map(String);
 
-        // Optimistically remove from local state
-        setFriends((currentFriends) =>
+       const removedFriends = friends.filter((friend) => 
+            idsToRemove.includes(String(friend.id))
+        );
+
+        setFriends((currentFriends) => 
             currentFriends.filter(
                 (friend) => !idsToRemove.includes(String(friend.id))
             )
         );
-        setSentRequestIds((prev) =>
-            prev.filter((id) => !idsToRemove.includes(String(id)))
-        );
 
-        if (user) {
-            try {
-                await Promise.allSettled(
-                    idsToRemove.map((id) => deleteFriendshipApi(id))
-                );
-                lastFetchedAtRef.current = Date.now();
-            } catch (error) {
-                console.error('Failed to remove friend(s) on backend:', error.message);
-            }
+        if (!user) return;
+
+        try{
+            await Promise.all(
+                removedFriends.map((friend) =>
+                    deleteFriendshipApi(
+                        friend.friendshipId || friend.id
+                    )
+                )
+            );
+
+            await refreshFriends({force : true});
+        } catch (error) {
+            console.error('Failed to remove friend(s):', error.message);
+
+            await refreshFriends({force: true});
+            throw error;
         }
     };
+
+    const sentRequestIds = sentRequests.map((request) =>
+        String(request.id)
+    );
 
     return (
         <FriendsContext.Provider
             value={{
                 friends,
+                sentRequests,
+                pendingRequests,
                 sentRequestIds,
                 addFriend,
                 removeFriend,
+                acceptFriendRequest,
+                declineFriendRequest,
                 refreshFriends,
             }}
         >

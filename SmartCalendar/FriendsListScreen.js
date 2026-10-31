@@ -1,22 +1,38 @@
-import {View, Text, StyleSheet, FlatList, Image, Pressable, Alert} from 'react-native'
+import {View, Text, StyleSheet, FlatList, Image, Pressable, Alert, ActivityIndicator} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFriends } from './FriendsContext'
 import { useState, useEffect } from 'react';
 
-export default function FriendsListScreen({navigation}){
-    const {friends, removeFriend, refreshFriends} = useFriends();
+const TABS = [
+    {id: 'friends', label: 'Friends'},
+    {id: 'sent', label: 'Sent'},
+    {id: 'pending', label: 'Pending'},
+];
 
+export default function FriendsListScreen({navigation}){
+    const {friends, sentRequests, pendingRequests, removeFriend, acceptFriendRequest, declineFriendRequest, refreshFriends} = useFriends();
+
+    const [activeTab, setActiveTab] = useState('friends');
     const [isEditing, setIsEditing] = useState(false);
     const [selectedFriends, setSelectedFriends] = useState([]);
+    const [processingIds, setProcessingIds] = useState([]);
 
     useEffect(() => {
-        return navigation?.addListener?.('focus', () => {
-            refreshFriends?.();
+        const unsubscribe = navigation?.addListener?.('focus', () => {
+            refreshFriends?.({force: true});
         });
+
+        return unsubscribe;
     }, [navigation, refreshFriends]);
 
     const toggleEditMode = () => {
         setIsEditing((current) => !current);
+        setSelectedFriends([]);
+    };
+
+    const changeTab = (tabId) => {
+        setActiveTab(tabId);
+        setIsEditing(false);
         setSelectedFriends([]);
     };
 
@@ -50,23 +66,61 @@ export default function FriendsListScreen({navigation}){
                 {
                     text: 'Remove',
                     style: 'destructive',
-                    onPress: () => {
-                        removeFriend(selectedFriends);
-                        setSelectedFriends([]);
-                        setIsEditing(false);
+                    onPress: async () => {
+                        try {
+                            await removeFriend(selectedFriends);
+                            setSelectedFriends([]);
+                            setIsEditing(false);
+                        } catch (error) {
+                            Alert.alert(
+                                'Unable to Remove Friends',
+                                error.message
+                            );
+                        }
                     },
                 },
             ]
         );
     };
 
-    const renderFriend= ({item}) => {
+    const handleRequestAction = async (request, action) => {
+        setProcessingIds((current) => [
+            ...current,
+            request.friendshipId,
+        ]);
+
+        try {
+            if(action === 'accept'){
+                await acceptFriendRequest(request.friendshipId);
+            } else {
+                await declineFriendRequest(request.friendshipId);
+            }
+        } catch (error) {  
+            Alert.alert(
+                'Request Error',
+                error.message || 'Something went wrong. Please try again.'
+            );
+        } finally {
+            setProcessingIds((current) => 
+                current.filter(
+                    (id) => id !== request.friendshipId
+                )
+            );
+        }
+    };
+
+
+
+    const renderFriend = ({item}) => {
         const isSelected = selectedFriends.includes(item.id);
 
         return (
-            <Pressable style={[
-                styles.friendCard,
-                isEditing && isSelected && styles.selectedFriendCard,
+            <Pressable 
+                style={[
+                    styles.friendCard,
+                    isEditing &&   
+                        isSelected && 
+                            styles.selectedFriendCard,
                 ]}
                 onPress={() => {
                     if(isEditing) {
@@ -107,84 +161,329 @@ export default function FriendsListScreen({navigation}){
         );
     };
 
+    const renderSentRequest = ({item}) => (
+        <View style={styles.friendCard}>
+            <Image
+                source={item.profilePicture}
+                style={styles.profilePicture}
+            />
+
+            <View style={styles.friendInfo}>
+                <Text style={styles.name}>{item.name}</Text>
+                <Text style={styles.username}>
+                    @{item.username}
+                </Text>
+            </View>
+
+            <View style={styles.statusContainer}>
+                <Ionicons
+                    name="time-outline"
+                    size={17}
+                    color="#d18a26"
+                />
+                
+                <Text style={styles.pendingStatus}>Pending</Text>
+            </View>
+        </View>
+    );
+
+    const renderPendingRequest = ({item}) => {
+        const isProcessing = processingIds.includes(
+            item.friendshipId
+        );
+
+        return (
+            <View style={styles.requestCard}>
+                <View style={styles.requestPerson}>
+                    <Image
+                        source={item.profilePicture}
+                        style={styles.profilePicture}
+                    />
+
+                    <View style={styles.friendInfo}>
+                        <Text style={styles.name}>{item.name}</Text>
+                        <Text style={styles.username}>
+                            @{item.username}
+                        </Text>
+                    </View>
+                </View>
+
+                {isProcessing ? (
+                    <ActivityIndicator
+                        color="#2978d0"
+                        style={styles.requestLoader}
+                    />
+                ): (
+                    <View style={styles.requestActions}>
+                        <Pressable
+                            style={styles.declineButton}
+                            onPress={() =>
+                                handleRequestAction(item, 'decline')
+                            }
+                        >
+                            <Ionicons
+                                name="close"
+                                size={20}
+                                color="#d93636"
+                            />
+                        </Pressable>
+
+                        <Pressable
+                            style={styles.acceptButton}
+                            onPress={() =>
+                                handleRequestAction(item, 'accept')
+                            }
+                        >
+                            <Ionicons
+                                name="checkmark"
+                                size={20}
+                                color="#fff"
+                            />
+                            <Text style={styles.acceptButtonText}>
+                                Accept
+                            </Text>
+                        </Pressable>
+                    </View>
+                )}
+            </View>
+        );
+    };
+
+    const getActiveList = () => {
+        switch (activeTab) {
+            case 'sent':
+                return sentRequests;
+            case 'pending':
+                return pendingRequests;
+            default:
+                return friends;
+        }
+    };
+
+    const activeList = getActiveList();
+
+    const getEmptyState = () => {
+        switch (activeTab) {
+            case 'sent':
+                return {
+                    icon: 'paper-plane-outline',
+                    title: 'No sent requests',
+                    message: 'Friend requests you send will appear here while you wait for a response.',
+                };
+            
+            case 'pending':
+                return {
+                    icon: 'person-add-outline',
+                    title: 'No pending requests',
+                    message: 'When someone sends you a friend request, you will see it here.',
+                };
+            
+            default:
+                return {
+                    icon: 'people-outline',
+                    title: 'No friends yet',
+                    message: 'Add friends to start connecting and coordinating schedules.',
+                };
+        }
+    };
+
+    const emptyState = getEmptyState();
+
+    const renderActiveItem = (props) => {
+        switch (activeTab) {
+            case 'sent':
+                return renderSentRequest(props);
+            case 'pending':
+                return renderPendingRequest(props);
+            default:
+                return renderFriend(props);
+        }
+    };
+
     return (
         <View style={styles.container}>
+            {/* Header */}
             <View style={styles.header}>
-                <View style={styles.headerSpacer}/>
+                <View style={styles.headerSpacer} />
 
                 <Text style={styles.title}>My Friends</Text>
 
-                <Pressable
-                    style={styles.editButton}
-                    onPress={toggleEditMode}
-                    accessibilityRole='button'
-                    accessibilityLabel={
-                        isEditing ? 'Cancel editing friends' : 'Edit friends'
-                    }
-                >
-                    <Ionicons 
-                        name={isEditing ? 'close' : 'create-outline'}
-                        size={25}
-                        color='#2978d0'
-                    />
-                </Pressable>
+                {activeTab === 'friends' ? (
+                    <Pressable
+                        style={styles.editButton}
+                        onPress={toggleEditMode}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                            isEditing
+                                ? 'Cancel editing friends'
+                                : 'Edit friends'
+                        }
+                    >
+                        <Ionicons
+                            name={
+                                isEditing
+                                    ? 'close'
+                                    : 'create-outline'
+                            }
+                            size={25}
+                            color="#2978d0"
+                        />
+                    </Pressable>
+                ) : (
+                    <View style={styles.headerSpacer} />
+                )}
             </View>
-            
 
+            {/* Tabs */}
+            <View style={styles.tabContainer}>
+                {TABS.map((tab) => {
+                    const isActive = activeTab === tab.id;
+
+                    const count =
+                        tab.id === 'friends'
+                            ? friends.length
+                            : tab.id === 'sent'
+                                ? sentRequests.length
+                                : pendingRequests.length;
+
+                    return (
+                        <Pressable
+                            key={tab.id}
+                            style={[
+                                styles.tab,
+                                isActive && styles.activeTab,
+                            ]}
+                            onPress={() => changeTab(tab.id)}
+                        >
+                            <Text
+                                style={[
+                                    styles.tabText,
+                                    isActive && styles.activeTabText,
+                                ]}
+                            >
+                                {tab.label}
+                            </Text>
+
+                            <View
+                                style={[
+                                    styles.tabCount,
+                                    isActive &&
+                                        styles.activeTabCount,
+                                ]}
+                            >
+                                <Text
+                                    style={[
+                                        styles.tabCountText,
+                                        isActive &&
+                                            styles.activeTabCountText,
+                                    ]}
+                                >
+                                    {count}
+                                </Text>
+                            </View>
+                        </Pressable>
+                    );
+                })}
+            </View>
+
+            {/* Subtitle */}
             <Text style={styles.subtitle}>
-                {friends.length}{' '}
-                {friends.length === 1 ? 'friend' : 'friends'}
+                {activeList.length}{' '}
+                {activeTab === 'friends'
+                    ? activeList.length === 1
+                        ? 'friend'
+                        : 'friends'
+                    : activeTab === 'sent'
+                        ? activeList.length === 1
+                            ? 'sent request'
+                            : 'sent requests'
+                        : activeList.length === 1
+                            ? 'pending request'
+                            : 'pending requests'}
             </Text>
 
-            {isEditing && friends.length > 0 && (
-                <Text style={styles.selectionHint}>
-                    Select the friends you want to remove
-                </Text>
-            )}
+            {isEditing &&
+                activeTab === 'friends' &&
+                friends.length > 0 && (
+                    <Text style={styles.selectionHint}>
+                        Select the friends you want to remove
+                    </Text>
+                )}
 
+            {/* Active tab list */}
             <FlatList
-                data={friends}
-                renderItem={renderFriend}
-                keyExtractor={(item) => String(item.id)}
+                data={activeList}
+                renderItem={renderActiveItem}
+                keyExtractor={(item) =>
+                    String(item.friendshipId || item.id)
+                }
                 contentContainerStyle={[
                     styles.list,
-                    friends.length === 0 && styles.emptyList,
+                    activeList.length === 0 && styles.emptyList,
                 ]}
                 ListEmptyComponent={
                     <View style={styles.emptyState}>
                         <Ionicons
-                            name="people-outline"
+                            name={emptyState.icon}
                             size={50}
                             color="#b5c9df"
                         />
 
                         <Text style={styles.emptyTitle}>
-                            No friends yet
+                            {emptyState.title}
                         </Text>
 
                         <Text style={styles.emptyText}>
-                            Add friends to start connecting and coordinating your schedules.
+                            {emptyState.message}
                         </Text>
 
-                        <Pressable 
-                            style={styles.addFriendsButton}
-                            onPress={() =>
-                                navigation.navigate('AddFriendsScreen')
-                            }
-                        >
-                            <Text style={styles.addFriendsButtonText}>Add Friends</Text>
-                        </Pressable>
+                        {activeTab === 'friends' && (
+                            <Pressable
+                                style={styles.addFriendsButton}
+                                onPress={() =>
+                                    navigation.navigate(
+                                        'AddFriendsScreen'
+                                    )
+                                }
+                            >
+                                <Text
+                                    style={styles.addFriendsButtonText}
+                                >
+                                    Add Friends
+                                </Text>
+                            </Pressable>
+                        )}
+
+                        {activeTab === 'sent' && (
+                            <Pressable
+                                style={styles.addFriendsButton}
+                                onPress={() =>
+                                    navigation.navigate(
+                                        'AddFriendsScreen'
+                                    )
+                                }
+                            >
+                                <Text
+                                    style={styles.addFriendsButtonText}
+                                >
+                                    Find Friends
+                                </Text>
+                            </Pressable>
+                        )}
                     </View>
                 }
             />
 
+            {/* Edit actions */}
             {isEditing && friends.length > 0 && (
                 <View style={styles.editActions}>
                     <Pressable
                         style={styles.cancelButton}
                         onPress={toggleEditMode}
                     >
-                        <Text style={styles.cancelButtonText}>Cancel</Text>
+                        <Text style={styles.cancelButtonText}>
+                            Cancel
+                        </Text>
                     </Pressable>
 
                     <Pressable
@@ -200,6 +499,7 @@ export default function FriendsListScreen({navigation}){
                             size={18}
                             color="#fff"
                         />
+
                         <Text style={styles.removeButtonText}>
                             Remove ({selectedFriends.length})
                         </Text>
@@ -242,12 +542,69 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
 
+    tabContainer: {
+        flexDirection: 'row',
+        backgroundColor: '#f1f4f8',
+        borderRadius: 12,
+        padding: 4,
+        marginTop: 22,
+        marginBottom: 12,
+    },
+
+    tab: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 11,
+        borderRadius: 9,
+        gap: 5,
+    },
+
+    activeTab: {
+        backgroundColor: '#2978d0',
+    },
+
+    tabText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#777',
+    },
+
+    activeTabText: {
+        color: '#fff',
+    },
+
+    tabCount: {
+        minWidth: 19,
+        height: 19,
+        borderRadius: 10,
+        backgroundColor: '#e1e5eb',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 4,
+    },
+
+    activeTabCount: {
+        backgroundColor: 'rgba(255,255,255,0.25)',
+    },
+
+    tabCountText: {
+        fontSize: 11,
+        fontWeight: '600',
+        color: '#666',
+    },
+
+    activeTabCountText: {
+        color: '#fff',
+    },
+
     subtitle: {
         fontSize: 15,
         color: '#777',
         textAlign: 'center',
         marginTop: 6,
-        marginBottom: 22,
+        marginBottom: 18,
     },
 
     selectionHint: {
@@ -278,7 +635,7 @@ const styles = StyleSheet.create({
 
     selectedFriendCard: {
         backgroundColor: '#f0f6ff',
-        borderColor: '#2978d0'
+        borderColor: '#2978d0',
     },
 
     profilePicture: {
@@ -302,6 +659,77 @@ const styles = StyleSheet.create({
     username: {
         fontSize: 14,
         color: '#777',
+    },
+
+    statusContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: 9,
+        paddingVertical: 7,
+        backgroundColor: '#fff8eb',
+        borderRadius: 9,
+    },
+
+    pendingStatus: {
+        fontSize: 12,
+        color: '#b7791f',
+        fontWeight: '600',
+    },
+
+    requestCard: {
+        backgroundColor: '#fff',
+        borderRadius: 12,
+        padding: 12,
+        marginBottom: 12,
+        borderWidth: 1,
+        borderColor: '#e5e5e5',
+    },
+
+    requestPerson: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+
+    requestActions: {
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        gap: 10,
+        marginTop: 12,
+    },
+
+    declineButton: {
+        width: 42,
+        height: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: 10,
+        backgroundColor: '#fff0f0',
+        borderWidth: 1,
+        borderColor: '#f5d0d0',
+    },
+
+    acceptButton: {
+        height: 40,
+        paddingHorizontal: 16,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 5,
+        borderRadius: 10,
+        backgroundColor: '#2978d0',
+    },
+
+    acceptButtonText: {
+        color: '#fff',
+        fontSize: 14,
+        fontWeight: '600',
+    },
+
+    requestLoader: {
+        marginTop: 15,
+        alignSelf: 'flex-end',
     },
 
     emptyState: {
@@ -339,6 +767,7 @@ const styles = StyleSheet.create({
 
     addFriendsButtonText: {
         color: 'white',
+        fontWeight: '600',
     },
 
     editActions: {
@@ -372,7 +801,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
-        backgroundColor:"#d93636",
+        backgroundColor: '#d93636',
         borderRadius: 12,
     },
 
