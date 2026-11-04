@@ -770,10 +770,15 @@ export default function GroupCalendarScreen({navigation, route}){
                 onRequestClose={() => setShowMemberSidebar(false)}
             >
                 <View style={styles.sidebarOverlay}>
-                    <Pressable
-                        style={styles.sidebarBackdrop}
-                        onPress={() => setShowMemberSidebar(false)}
-                    />
+                <Pressable
+                    style={styles.sidebarBackdrop}
+                    onPress={() => {
+                    setShowMemberSidebar(false);
+                    setSelectedMemberId(null);
+                    }}
+                    accessibilityLabel="Close group sidebar"
+                />
+
 
                     <View style={styles.sidebarPanel}>
                         <View style={styles.sidebarHeader}>
@@ -1416,21 +1421,21 @@ sidebarOverlay: {
 },
 
 sidebarBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.1)',
+  flex: 1,
+  backgroundColor: 'rgba(0,0,0,0.25)',
 },
 
 sidebarPanel: {
-    width: '85%',
-    height: '85%',
-    backgroundColor: '#fff',
-    paddingHorizontal: 18,
-    paddingTop: 20,
-    paddingBottom: 25,
-    marginTop: 130,
-    borderTopLeftRadius: 15,
-    borderBottomLeftRadius: 15,
-    elevation: 12,
+  width: 230,
+  maxWidth: '80%',
+  height: '100%',
+  backgroundColor: '#FFFFFF',
+  padding: 20,
+  elevation: 10,
+  shadowColor: '#000',
+  shadowOffset: { width: -2, height: 0 },
+  shadowOpacity: 0.2,
+  shadowRadius: 5,
 },
 
 sidebarHeader: {
