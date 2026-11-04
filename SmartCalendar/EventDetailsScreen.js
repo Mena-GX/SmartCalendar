@@ -22,7 +22,7 @@ export default function EventDetailsScreen({
   onDelete,
 }) {
   // Access the calendars created in CalendarContext
-  const { calendars } = useCalendar();
+  const { calendars, groups } = useCalendar();
   const { updateEvent } = useEvents();
   const [showInvitePopup, setShowInvitePopup] = useState(false);
   const [friendSearch, setFriendSearch] = useState('');
@@ -44,13 +44,6 @@ export default function EventDetailsScreen({
     { id: 'guest-5', name: 'Jordan Lee', username: 'jordanl' },
   ];
 
-  
-  const filteredFriends = guestFriends.filter((friend) =>
-    `${friend.name} ${friend.username}`
-      .toLowerCase()
-      .includes(friendSearch.trim().toLowerCase())
-  );
-
   const toggleFriendSelection = (friendId) => {
     setSelectedFriends((previous) =>
       previous.includes(friendId)
@@ -71,6 +64,30 @@ export default function EventDetailsScreen({
   // Check whether the event belongs to a group
   const isGroupEvent =
     eventCalendar?.type === 'group' || Boolean(event.groupId);
+
+  // Find the group associated with this event
+  const eventGroupId = event.groupId ?? eventCalendar?.groupId;
+
+  const eventGroup = groups.find(
+    (group) => String(group.id) === String(eventGroupId)
+  );
+
+  // Use the group's existing members
+  const groupMembers = eventGroup?.members || [];
+
+  const availableInvitees = isGroupEvent
+  ? groupMembers.map((member) => ({
+      ...member,
+      id: String(member.user_id ?? member.id),
+      name: member.name || member.username || 'Unknown',
+    }))
+  : guestFriends;
+
+  const filteredFriends = availableInvitees.filter((person) =>
+    `${person.name} ${person.username || ''}`
+      .toLowerCase()
+      .includes(friendSearch.trim().toLowerCase())
+  );
 
   // Get the actual calendar/group name
   const calendarName =
@@ -121,7 +138,9 @@ export default function EventDetailsScreen({
           <View style={styles.invitePopupOverlay}>
             <View style={styles.invitePopupContent}>
               <View style={styles.invitePopupHeader}>
-                <Text style={styles.heading}>Manage Invited Friends</Text>
+                <Text style={styles.heading}>
+                  {isGroupEvent ? 'Manage Invited Members' : 'Manage Invited Friends'}
+                </Text>
                 <Pressable
                   onPress={() => {
                     Keyboard.dismiss();
@@ -136,7 +155,7 @@ export default function EventDetailsScreen({
                 <Ionicons name="search-outline" size={20} color="#888" />
                 <TextInput
                   style={styles.inviteSearchInput}
-                  placeholder="Search friends..."
+                  placeholder={isGroupEvent ? 'Search group members...' : 'Search friends...'}
                   placeholderTextColor="#999"
                   value={friendSearch}
                   onChangeText={setFriendSearch}
@@ -169,7 +188,7 @@ export default function EventDetailsScreen({
                       <View style={{ flex: 1 }}>
                         <Text style={styles.invitedFriendName}>{friend.name}</Text>
                         <Text style={styles.invitedFriendUsername}>
-                          @{friend.username}
+                          {friend.username ? `@${friend.username}` : ''}
                         </Text>
                       </View>
 
@@ -190,7 +209,7 @@ export default function EventDetailsScreen({
                   ))
                 ) : (
                   <Text style={styles.inviteEmptyText}>
-                    No matching friends found.
+                    {isGroupEvent ? 'No matching group members.' : 'No matching friends found.'}
                   </Text>
                 )}
               </ScrollView>
@@ -293,22 +312,25 @@ export default function EventDetailsScreen({
             </View>
           )}
 
-          {/* Manage invitations for personal events */}
-          {!isGroupEvent && (
-            <Pressable
-              style={styles.inviteFriendsButton}
-              onPress={openInvitePopup}
-            >
-              <Ionicons
-                name="person-add-outline"
-                size={20}
-                color="#555555"
-              />
-              <Text style={styles.inviteFriendsButtonText}>
-                Manage Invited Friends
-              </Text>
-            </Pressable>
-          )}
+          
+          {/* Manage invitations */}
+          <Pressable
+            style={styles.inviteFriendsButton}
+            onPress={openInvitePopup}
+          >
+            <Ionicons
+              name={isGroupEvent ? 'people-outline' : 'person-add-outline'}
+              size={20}
+              color="#555555"
+            />
+
+            <Text style={styles.inviteFriendsButtonText}>
+              {isGroupEvent
+                ? 'Manage Invited Members'
+                : 'Manage Invited Friends'}
+            </Text>
+          </Pressable>
+
 
 
           <View style={styles.buttonRow}>
