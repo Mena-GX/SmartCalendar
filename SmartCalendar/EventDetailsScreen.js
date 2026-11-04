@@ -29,11 +29,15 @@ export default function EventDetailsScreen({
   const [selectedFriends, setSelectedFriends] = useState([]);
 
 
+  
   const openInvitePopup = () => {
-    setSelectedFriends([...(event?.guestIds || [])]);
-    setFriendSearch('');
-    setShowInvitePopup(true);
-  };
+      setSelectedFriends(
+        (event?.guestIds || []).map((id) => String(id))
+      );
+
+      setFriendSearch('');
+      setShowInvitePopup(true);
+    };
 
   // Temporary guest-mode friends
   const guestFriends = [
@@ -110,6 +114,14 @@ export default function EventDetailsScreen({
         )
       : [];
 
+  const invitedGroupMembers = isGroupEvent
+  ? groupMembers.filter((member) =>
+      (event.guestIds || []).some(
+        (id) => String(id) === String(member.user_id ?? member.id)
+      )
+    )
+  : [];
+  
   const formattedDate = new Date(
     `${event.date}T00:00:00`
   ).toLocaleDateString('en-US', {
@@ -242,6 +254,10 @@ export default function EventDetailsScreen({
         )}
 
 
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
           <View style={styles.header}>
             <Text style={styles.heading}>Event Details</Text>
 
@@ -312,7 +328,48 @@ export default function EventDetailsScreen({
             </View>
           )}
 
-          
+          {/* Invited members for group events */}
+          {isGroupEvent && invitedGroupMembers.length > 0 && (
+            <View style={styles.invitedFriendsSection}>
+              <Text style={styles.label}>
+                Invited Members ({invitedGroupMembers.length})
+              </Text>
+
+              {invitedGroupMembers.map((member) => {
+                const memberId = String(member.user_id ?? member.id);
+                const memberName =
+                  member.name || member.username || 'Unknown';
+
+                return (
+                  <View key={memberId} style={styles.invitedFriendRow}>
+                    <View
+                      style={[
+                        styles.invitedFriendAvatar,
+                        { backgroundColor: member.color || '#E5E7EB' },
+                      ]}
+                    >
+                      <Text style={styles.invitedFriendInitial}>
+                        {memberName.charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+
+                    <View>
+                      <Text style={styles.invitedFriendName}>
+                        {memberName}
+                      </Text>
+
+                      {!!member.username && (
+                        <Text style={styles.invitedFriendUsername}>
+                          @{member.username}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
           {/* Manage invitations */}
           <Pressable
             style={styles.inviteFriendsButton}
@@ -348,6 +405,7 @@ export default function EventDetailsScreen({
               <Text style={styles.deleteButtonText}>Delete</Text>
             </Pressable>
           </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
