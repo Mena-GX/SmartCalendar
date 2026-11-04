@@ -26,6 +26,7 @@ export default function GroupCalendarScreen({navigation, route}){
             calendars,
             groups,
             addGroupMember,
+            inviteGroupMember,
             removeGroupMember,
             makeGroupAdmin,
             removeTestAdmin,
@@ -40,10 +41,11 @@ export default function GroupCalendarScreen({navigation, route}){
         // Show or hide the Import Calendar popup
         const [showImportModal, setShowImportModal] = useState(false);
 
-        // Add Member popup: search text and the user currently being added
+        // Invite Member popup: search text, the friend being invited, and friends invited since the last search
         const [showAddMember, setShowAddMember] = useState(false);
         const [memberSearch, setMemberSearch] = useState('');
         const [addingMemberId, setAddingMemberId] = useState(null);
+        const [invitedIds, setInvitedIds] = useState([]);
         const {
             results: memberResults,
             loading: memberSearchLoading,
@@ -77,7 +79,7 @@ export default function GroupCalendarScreen({navigation, route}){
             (group) => String(group.id) === String(groupId)
         );
 
-        // Only signed-in admins can add members through the backend
+        // Only signed-in admins can invite members through the backend
         const canAddMembers = Boolean(user) && currentGroup?.role === 'admin';
 
         const isGroupMember = (person) =>
@@ -86,12 +88,16 @@ export default function GroupCalendarScreen({navigation, route}){
                 (member) => String(member.id) === String(person.id)
             );
 
-        const handleAddMember = async (person) => {
+        const isInvited = (person) =>
+            person.is_invited || invitedIds.includes(person.id);
+
+        const handleInviteMember = async (person) => {
             setAddingMemberId(person.id);
             try {
-                await addGroupMember(groupId, person);
+                await inviteGroupMember(groupId, person);
+                setInvitedIds((previous) => [...previous, person.id]);
             } catch (error) {
-                Alert.alert('Could Not Add Member', error.message);
+                Alert.alert('Could Not Send Invite', error.message);
             } finally {
                 setAddingMemberId(null);
             }
@@ -394,7 +400,7 @@ export default function GroupCalendarScreen({navigation, route}){
                 >
                     <Ionicons name="person-add-outline" size={20} color="#4F46E5" />
                     <Text style={{ color: '#4F46E5', fontWeight: '600' }}>
-                        Add Member
+                        Invite Member
                     </Text>
                 </Pressable>
             )}
@@ -1009,7 +1015,7 @@ export default function GroupCalendarScreen({navigation, route}){
                                     color="#fff"
                                 />
                                 <Text style={styles.sidebarAddText}>
-                                    Add Member
+                                    Invite Member
                                 </Text>
                             </Pressable>
                         )}
@@ -1059,7 +1065,7 @@ export default function GroupCalendarScreen({navigation, route}){
                 </View>
             </Modal>
 
-            {/* Add Member popup */}
+            {/* Invite Member popup */}
             <Modal
                 visible={showAddMember}
                 transparent={true}
@@ -1084,7 +1090,7 @@ export default function GroupCalendarScreen({navigation, route}){
                             alignItems: 'center',
                         }}>
                             <Text style={{ fontSize: 22, fontWeight: 'bold' }}>
-                                Add Member
+                                Invite Member
                             </Text>
 
                             <Pressable
@@ -1130,12 +1136,14 @@ export default function GroupCalendarScreen({navigation, route}){
                         <ScrollView keyboardShouldPersistTaps="handled">
                             {!memberSearchLoading && memberSearch.trim() !== '' && memberResults.length === 0 && !memberSearchError && (
                                 <Text style={{ color: '#888' }}>
-                                    No users found. Try another name.
+                                    No friends found. Try another name.
                                 </Text>
                             )}
 
                             {memberResults.map((person) => {
                                 const alreadyMember = isGroupMember(person);
+                                const invited = isInvited(person);
+                                const unavailable = alreadyMember || invited;
                                 const isAdding = addingMemberId === person.id;
 
                                 return (
@@ -1159,26 +1167,34 @@ export default function GroupCalendarScreen({navigation, route}){
                                         </View>
 
                                         <Pressable
-                                            onPress={() => handleAddMember(person)}
-                                            disabled={alreadyMember || isAdding}
+                                            onPress={() => handleInviteMember(person)}
+                                            disabled={unavailable || isAdding}
                                             accessibilityRole="button"
                                             accessibilityLabel={
                                                 alreadyMember
                                                     ? `${person.username} is already a member`
-                                                    : `Add ${person.username} to ${groupName}`
+                                                    : invited
+                                                        ? `${person.username} is already invited`
+                                                        : `Invite ${person.username} to ${groupName}`
                                             }
                                             style={{
                                                 paddingVertical: 8,
                                                 paddingHorizontal: 14,
                                                 borderRadius: 8,
-                                                backgroundColor: alreadyMember ? '#E5E7EB' : '#4F46E5',
+                                                backgroundColor: unavailable ? '#E5E7EB' : '#4F46E5',
                                             }}
                                         >
                                             <Text style={{
-                                                color: alreadyMember ? '#555' : 'white',
+                                                color: unavailable ? '#555' : 'white',
                                                 fontWeight: '600',
                                             }}>
-                                                {alreadyMember ? 'Added' : isAdding ? 'Adding...' : 'Add'}
+                                                {alreadyMember
+                                                    ? 'Added'
+                                                    : invited
+                                                        ? 'Invited'
+                                                        : isAdding
+                                                            ? 'Inviting...'
+                                                            : 'Invite'}
                                             </Text>
                                         </Pressable>
                                     </View>

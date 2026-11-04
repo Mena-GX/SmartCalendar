@@ -345,6 +345,21 @@ def are_friends(user_id_1: str, user_id_2: str) -> bool:
         return False
 
 
+def friend_ids(user_id: str) -> List[str]:
+    """Returns the ids of the user's accepted friends. Raises on database errors."""
+    res = (
+        supabase.table("friendships")
+        .select("sender_id, receiver_id")
+        .eq("status", "accepted")
+        .or_(f"sender_id.eq.{user_id},receiver_id.eq.{user_id}")
+        .execute()
+    )
+    return [
+        row["receiver_id"] if str(row["sender_id"]) == str(user_id) else row["sender_id"]
+        for row in res.data or []
+    ]
+
+
 def sanitize_event_for_viewer(event: Dict[str, Any], viewer_id: str) -> Optional[Dict[str, Any]]:
     """
     Applies privacy filtering to an event based on the viewer's identity and permissions.
@@ -424,6 +439,20 @@ def fetch_friendship(friendship_id):
         supabase.table("friendships")
         .select("id, sender_id, receiver_id, status, created_at")
         .eq("id", friendship_id)
+        .limit(1)
+        .execute()
+    )
+    return res.data[0] if res.data else None
+
+
+def fetch_group_invitation(invitation_id):
+    """Fetches a group invitation row by ID, or None if invalid or not found."""
+    if not is_uuid(invitation_id):
+        return None
+    res = (
+        supabase.table("group_invitations")
+        .select("id, group_id, invited_by, invited_user_id, role, status, created_at")
+        .eq("id", invitation_id)
         .limit(1)
         .execute()
     )

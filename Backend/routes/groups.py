@@ -1,3 +1,6 @@
+from datetime import datetime, timezone
+import logging
+
 from flask import Blueprint, request, g
 from helpers import (
     supabase,
@@ -8,8 +11,12 @@ from helpers import (
     get_group_membership,
     is_group_admin,
     fetch_group_calendar,
+    are_friends,
+    fetch_group_invitation,
     handle_db_error,
 )
+
+logger = logging.getLogger("smart_calendar.groups")
 
 groups = Blueprint('groups', __name__)
 
@@ -412,16 +419,16 @@ def get_group_members(group_id):
     return {"members": [format_member(row) for row in res.data or []]}, 200
 
 
-@groups.post("/<group_id>/members")
+@groups.post("/<group_id>/invitations")
 @auth_required
-def add_group_member(group_id):
-    """Add a user to the group - admin only."""
-    _, error = load_group(group_id)
+def invite_group_member(group_id):
+    """Invite an accepted friend to the group - admin only. They join once they accept."""
+    group, error = load_group(group_id)
     if error:
         return error
 
     if not is_group_admin(group_id, g.current_user.id):
-        return not_admin(group_id, "add members")
+        return not_admin(group_id, "invite members")
 
     data, error = json_body()
     if error:
@@ -446,34 +453,160 @@ def add_group_member(group_id):
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e, "select profile to add")
+        return handle_db_error(e, "select profile to invite")
     if not user_res.data:
         return {"error": f"user {user_id} not found"}, 404
 
     if get_group_membership(group_id, user_id):
         return {"error": f"user {user_id} is already a member of group {group_id}"}, 409
 
+    if not are_friends(g.current_user.id, user_id):
+        return {"error": f"user_id in request body must be an accepted friend of yours to invite them to group {group_id}, got user {user_id}"}, 403
+
+    try:
+        pending = (
+            supabase.table("group_invitations")
+            .select("id")
+            .eq("group_id", group_id)
+            .eq("invited_user_id", user_id)
+            .eq("status", "pending")
+            .limit(1)
+            .execute()
+        )
+    except Exception as e:
+        return handle_db_error(e, "select pending group_invitations")
+    if pending.data:
+        return {"error": f"user {user_id} already has a pending invitation to group {group_id}"}, 409
+
     try:
         insert_res = (
-            supabase.table("group_members")
+            supabase.table("group_invitations")
             .insert({
                 "group_id": group_id,
-                "user_id": user_id,
+                "invited_by": g.current_user.id,
+                "invited_user_id": user_id,
                 "role": role,
             })
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e, "insert into group_members")
+        return handle_db_error(e, "insert into group_invitations")
 
-    member_row = insert_res.data[0] if insert_res.data else {"group_id": group_id, "user_id": user_id, "role": role}
-    return {
-        "member": {
+    if not insert_res.data:
+        return {"error": "failed to insert into group_invitations: the database returned no row"}, 500
+    invitation = insert_res.data[0]
+
+    # the invite is the source of truth, so a missed notification doesn't fail it
+    try:
+        supabase.table("notifications").insert({
+            "user_id": user_id,
+            "type": "group_invite_received",
+            "actor_id": g.current_user.id,
             "group_id": group_id,
-            **format_member({**member_row, "profiles": user_res.data[0]}),
-        },
-        "message": "Member added successfully",
-    }, 201
+            "message": f"You've been invited to join {group['name']}",
+            "data": {"invitation_id": invitation["id"]},
+        }).execute()
+    except Exception as e:
+        logger.warning("Failed to create invite notification for %s: %s", invitation["id"], e)
+
+    return {"invitation": invitation, "message": "Invitation sent successfully"}, 201
+
+
+@groups.get("/invitations")
+@auth_required
+def get_group_invitations():
+    """List the current user's pending group invitations, with group name and inviter profile."""
+    try:
+        res = (
+            supabase.table("group_invitations")
+            .select("id, group_id, role, status, created_at, groups(name), inviter:profiles!invited_by(id, name, username)")
+            .eq("invited_user_id", g.current_user.id)
+            .eq("status", "pending")
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception as e:
+        return handle_db_error(e, "select group_invitations for the current user")
+
+    invitations = []
+    for row in res.data or []:
+        group = row.get("groups") or {}
+        invitations.append({
+            "id": row["id"],
+            "group_id": row["group_id"],
+            "group_name": group.get("name"),
+            "role": row["role"],
+            "status": row["status"],
+            "created_at": row.get("created_at"),
+            "inviter": row.get("inviter") or {},
+        })
+
+    return {"invitations": invitations}, 200
+
+
+@groups.put("/invitations/<invitation_id>")
+@auth_required
+def respond_to_group_invitation(invitation_id):
+    """Accept or decline a group invitation - invitee only."""
+    if not is_uuid(invitation_id):
+        return invalid_uuid("invitation_id", invitation_id)
+
+    data, error = json_body()
+    if error:
+        return error
+    accepted = data.get("accepted")
+    if not isinstance(accepted, bool):
+        return {"error": f"accepted in request body must be true or false, got {accepted!r}"}, 400
+
+    try:
+        invitation = fetch_group_invitation(invitation_id)
+    except Exception as e:
+        return handle_db_error(e, "select group invitation")
+    if not invitation:
+        return {"error": f"invitation {invitation_id} not found"}, 404
+
+    user_id = g.current_user.id
+    if str(invitation.get("invited_user_id")) != str(user_id):
+        return {"error": f"you must be the invited user of invitation {invitation_id} to respond to it"}, 403
+    if invitation["status"] != "pending":
+        return {"error": f"invitation {invitation_id} must be pending to respond to it, got status '{invitation['status']}'"}, 400
+
+    group_id = invitation["group_id"]
+    member = None
+    if accepted:
+        try:
+            if not get_group_membership(group_id, user_id):
+                supabase.table("group_members").insert({
+                    "group_id": group_id,
+                    "user_id": user_id,
+                    "role": invitation["role"],
+                }).execute()
+            member_res = (
+                supabase.table("group_members")
+                .select(MEMBER_SELECT)
+                .eq("group_id", group_id)
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
+        except Exception as e:
+            return handle_db_error(e, "insert accepted invitee into group_members")
+        if member_res.data:
+            member = {"group_id": group_id, **format_member(member_res.data[0])}
+
+    status = "accepted" if accepted else "rejected"
+    try:
+        supabase.table("group_invitations").update({
+            "status": status,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", invitation_id).execute()
+    except Exception as e:
+        return handle_db_error(e, f"update group invitation {invitation_id}")
+
+    body = {"message": f"Invitation {status}"}
+    if accepted:
+        body["member"] = member
+    return body, 200
 
 
 @groups.put("/<group_id>/members/<user_id>")

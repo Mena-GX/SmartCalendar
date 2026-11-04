@@ -1,29 +1,45 @@
-import { StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity, RefreshControl, ScrollView } from 'react-native';
+import { Alert, StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity, RefreshControl, ScrollView } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState, useCallback } from 'react';
 import { useCalendar } from './CalendarContext';
 
 
 export default function GroupsScreen( {navigation} ){
-    const {groups, refreshGroups, toggleFavoriteGroup} = useCalendar();
+    const {groups, refreshGroups, toggleFavoriteGroup, groupInvites, refreshGroupInvites, respondToGroupInvite} = useCalendar();
     const [refreshing, setRefreshing] = useState(false);
+    const [respondingInviteId, setRespondingInviteId] = useState(null);
 
     // Pick up groups and members added from other devices when screen is focused (cached if within 30s)
     useEffect(() => {
         return navigation.addListener('focus', () => {
             refreshGroups();
+            refreshGroupInvites();
         });
-    }, [navigation, refreshGroups]);
+    }, [navigation, refreshGroups, refreshGroupInvites]);
 
     // Manual pull-to-refresh forces fresh data from the server
     const handleRefresh = useCallback(async () => {
         setRefreshing(true);
         try {
-            await refreshGroups({ force: true });
+            await Promise.all([
+                refreshGroups({ force: true }),
+                refreshGroupInvites(),
+            ]);
         } finally {
             setRefreshing(false);
         }
-    }, [refreshGroups]);
+    }, [refreshGroups, refreshGroupInvites]);
+
+    const handleInviteResponse = async (invite, accepted) => {
+        setRespondingInviteId(invite.id);
+        try {
+            await respondToGroupInvite(invite.id, accepted);
+        } catch (error) {
+            Alert.alert('Could Not Update Invite', error.message);
+        } finally {
+            setRespondingInviteId(null);
+        }
+    };
 
     const sortedGroups = [...groups].sort((a,b) => {
         return Number(Boolean(b.isFavorite)) -
@@ -45,7 +61,52 @@ export default function GroupsScreen( {navigation} ){
                     </Pressable>
                 </View>
 
-                
+                {groupInvites.length > 0 && (
+                    <View style={styles.invitesSection}>
+                        <Text style={styles.invitesTitle}>Group Invites</Text>
+
+                        {groupInvites.map((invite) => {
+                            const isResponding = respondingInviteId === invite.id;
+                            const inviterName =
+                                invite.inviter?.name || invite.inviter?.username || 'a friend';
+
+                            return (
+                                <View key={String(invite.id)} style={styles.inviteCard}>
+                                    <View style={styles.inviteInfo}>
+                                        <Text style={styles.inviteGroupName} numberOfLines={1}>
+                                            {invite.group_name}
+                                        </Text>
+                                        <Text style={styles.inviteFrom} numberOfLines={1}>
+                                            Invited by {inviterName}
+                                        </Text>
+                                    </View>
+
+                                    <Pressable
+                                        style={styles.inviteDeclineButton}
+                                        onPress={() => handleInviteResponse(invite, false)}
+                                        disabled={isResponding}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Decline invite to ${invite.group_name}`}
+                                    >
+                                        <Ionicons name="close" size={20} color="#d9534f"/>
+                                    </Pressable>
+
+                                    <Pressable
+                                        style={styles.inviteAcceptButton}
+                                        onPress={() => handleInviteResponse(invite, true)}
+                                        disabled={isResponding}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Accept invite to ${invite.group_name}`}
+                                    >
+                                        <Text style={styles.inviteAcceptText}>
+                                            {isResponding ? 'Saving...' : 'Accept'}
+                                        </Text>
+                                    </Pressable>
+                                </View>
+                            );
+                        })}
+                    </View>
+                )}
 
                 {groups.length === 0 ? (
                     <ScrollView
@@ -291,5 +352,69 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 10,
     top: 8,
+  },
+
+  invitesSection: {
+    marginHorizontal: 16,
+    marginBottom: 8,
+  },
+
+  invitesTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#222222',
+    marginBottom: 8,
+  },
+
+  inviteCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#f0f5ff',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 8,
+  },
+
+  inviteInfo: {
+    flex: 1,
+  },
+
+  inviteGroupName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#222222',
+  },
+
+  inviteFrom: {
+    fontSize: 13,
+    color: '#666666',
+    marginTop: 2,
+  },
+
+  inviteDeclineButton: {
+    width: 42,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#fff0f0',
+    borderWidth: 1,
+    borderColor: '#f5d0d0',
+  },
+
+  inviteAcceptButton: {
+    height: 40,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    backgroundColor: '#2978d0',
+  },
+
+  inviteAcceptText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

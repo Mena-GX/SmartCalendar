@@ -10,6 +10,7 @@ from helpers import (
     invalid_uuid,
     get_group_membership,
     are_friends,
+    friend_ids,
     sanitize_event_for_viewer,
     handle_db_error,
 )
@@ -253,7 +254,8 @@ def search_users():
     Query Params:
         - q: The search term (e.g., /users?q=alice)
         - limit: Maximum results to return (default 20, max 50)
-        - group_id: Optional. Adds is_member to each result for that group.
+        - group_id: Optional. Limits results to the caller's accepted friends and adds
+          is_member and is_invited to each result for that group.
           The caller must be a member of the group.
     """
     q = request.args.get("q", "").strip()
@@ -276,6 +278,16 @@ def search_users():
         .select("id, username, name, avatar_url")
         .neq("id", g.current_user.id)
     )
+
+    if group_id is not None:
+        try:
+            ids = friend_ids(g.current_user.id)
+        except Exception as e:
+            return handle_db_error(e, "select friends for group search")
+        if not ids:
+            return {"users": []}, 200
+        # filter in the query so non-friends don't use up the limit
+        query = query.in_("id", ids)
 
     if q:
         clean_q = re.sub(r'[,()"]', '', q)
@@ -302,9 +314,22 @@ def search_users():
             )
         except Exception as e:
             return handle_db_error(e, "select group_members for search results")
+        try:
+            invites = (
+                supabase.table("group_invitations")
+                .select("invited_user_id")
+                .eq("group_id", group_id)
+                .eq("status", "pending")
+                .in_("invited_user_id", [u["id"] for u in found])
+                .execute()
+            )
+        except Exception as e:
+            return handle_db_error(e, "select group_invitations for search results")
         member_ids = {row["user_id"] for row in members.data or []}
+        invited_ids = {row["invited_user_id"] for row in invites.data or []}
         for u in found:
             u["is_member"] = u["id"] in member_ids
+            u["is_invited"] = u["id"] in invited_ids
 
     return {"users": found}, 200
 
