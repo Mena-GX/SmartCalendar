@@ -126,22 +126,35 @@ CREATE INDEX group_members_user_id_favorite_idx ON public.group_members (user_id
 CREATE TYPE event_invite_status AS ENUM (
     'pending',
     'accepted',
-    'rejected'
+    'rejected',
+    'canceled'
 );
 
 CREATE TABLE public.event_invitations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
-    invited_user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    invited_by UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    invited_user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
+    invited_email TEXT,
     status event_invite_status NOT NULL DEFAULT 'pending',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
-    -- Prevent duplicate invitations for the same event and user
-    CONSTRAINT unique_event_invite UNIQUE (event_id, invited_user_id)
+    CONSTRAINT check_event_invite_target CHECK (invited_user_id IS NOT NULL OR invited_email IS NOT NULL)
 );
+
+CREATE UNIQUE INDEX unique_active_event_invite_user
+    ON public.event_invitations (event_id, invited_user_id)
+    WHERE status = 'pending' AND invited_user_id IS NOT NULL;
+
+CREATE UNIQUE INDEX unique_active_event_invite_email
+    ON public.event_invitations (event_id, lower(invited_email))
+    WHERE status = 'pending' AND invited_email IS NOT NULL;
 
 CREATE INDEX event_invitations_event_id_idx ON public.event_invitations (event_id);
 CREATE INDEX event_invitations_invited_user_id_idx ON public.event_invitations (invited_user_id);
+CREATE INDEX event_invitations_invited_by_idx ON public.event_invitations (invited_by);
+CREATE INDEX event_invitations_status_idx ON public.event_invitations (status);
 
 
 CREATE TYPE notification_type AS ENUM (
@@ -151,6 +164,9 @@ CREATE TYPE notification_type AS ENUM (
     'friend_request_received',
     'friend_request_accepted',
     'group_invite_received',
+    'event_invite_received',
+    'event_invite_accepted',
+    'event_invite_rejected',
     'general'
 );
 
@@ -195,6 +211,7 @@ CREATE TABLE public.notification_preferences (
     notify_group_events BOOLEAN NOT NULL DEFAULT true,
     notify_friend_requests BOOLEAN NOT NULL DEFAULT true,
     notify_group_invites BOOLEAN NOT NULL DEFAULT true,
+    notify_event_invites BOOLEAN NOT NULL DEFAULT true,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -229,6 +246,8 @@ CREATE UNIQUE INDEX unique_active_group_invite_email
     WHERE status = 'pending' AND invited_email IS NOT NULL;
 
 CREATE INDEX group_invitations_invited_user_id_idx ON public.group_invitations (invited_user_id);
+CREATE INDEX group_invitations_invited_by_idx ON public.group_invitations (invited_by);
+CREATE INDEX group_invitations_status_idx ON public.group_invitations (status);
 
 
 CREATE TABLE public.app_invitations (
@@ -236,8 +255,10 @@ CREATE TABLE public.app_invitations (
     inviter_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     email TEXT NOT NULL,
     group_id UUID REFERENCES public.groups(id) ON DELETE SET NULL,
+    event_id UUID REFERENCES public.events(id) ON DELETE SET NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'expired')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE INDEX app_invitations_email_idx ON public.app_invitations (lower(email));
+CREATE INDEX app_invitations_event_id_idx ON public.app_invitations (event_id) WHERE event_id IS NOT NULL;

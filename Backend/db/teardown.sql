@@ -24,6 +24,7 @@ DROP TYPE IF EXISTS public.member_roles CASCADE;
 DROP TYPE IF EXISTS public.event_invite_status CASCADE;
 
 -- 3. Drop helper security functions & triggers
+DROP FUNCTION IF EXISTS public.can_manage_event(UUID) CASCADE;
 DROP FUNCTION IF EXISTS public.is_group_member(UUID) CASCADE;
 DROP FUNCTION IF EXISTS public.is_group_admin(UUID) CASCADE;
 DROP FUNCTION IF EXISTS public.handle_new_group() CASCADE;

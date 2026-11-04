@@ -42,6 +42,28 @@ AS $$
     );
 $$;
 
+CREATE OR REPLACE FUNCTION public.can_manage_event(_event_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.events e
+        JOIN public.calendars c ON c.id = e.calendar_id
+        WHERE e.id = _event_id
+          AND (
+              c.user_id = (SELECT auth.uid())
+              OR (c.group_id IS NOT NULL AND EXISTS (
+                  SELECT 1 FROM public.group_members gm
+                  WHERE gm.group_id = c.group_id
+                    AND gm.user_id = (SELECT auth.uid())
+              ))
+          )
+    );
+$$;
+
 
 -- ------------------------------------------------------------------------------
 -- 3. Profiles Policies
@@ -141,6 +163,11 @@ USING (
                       AND gm.user_id = (SELECT auth.uid())
                 ))
             )
+    )
+    OR EXISTS (
+        SELECT 1 FROM public.event_invitations ei
+        WHERE ei.event_id = events.id
+          AND ei.invited_user_id = (SELECT auth.uid())
     )
 );
 
@@ -353,52 +380,48 @@ USING (
 -- ------------------------------------------------------------------------------
 -- 9. Event Invitations Policies
 -- ------------------------------------------------------------------------------
-CREATE POLICY "Users can view received invites or organizers can view sent invites"
+CREATE POLICY "Users can view event invitations they received or sent"
 ON public.event_invitations
 FOR SELECT
 TO authenticated
 USING (
     invited_user_id = (SELECT auth.uid())
-    OR EXISTS (
-        SELECT 1 FROM public.events e
-        JOIN public.calendars c ON c.id = e.calendar_id
-        WHERE e.id = event_invitations.event_id
-          AND c.user_id = (SELECT auth.uid())
-    )
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
 );
 
-CREATE POLICY "Event organizers can create invitations"
+CREATE POLICY "Event managers can create event invitations"
 ON public.event_invitations
 FOR INSERT
 TO authenticated
 WITH CHECK (
-    EXISTS (
-        SELECT 1 FROM public.events e
-        JOIN public.calendars c ON c.id = e.calendar_id
-        WHERE e.id = event_id
-          AND c.user_id = (SELECT auth.uid())
-    )
+    (invited_by = (SELECT auth.uid()) OR invited_by IS NULL)
+    AND public.can_manage_event(event_id)
 );
 
-CREATE POLICY "Invited users can update invitation status"
+CREATE POLICY "Invitees can respond or event managers can update invitations"
 ON public.event_invitations
 FOR UPDATE
 TO authenticated
-USING (invited_user_id = (SELECT auth.uid()))
-WITH CHECK (invited_user_id = (SELECT auth.uid()));
+USING (
+    invited_user_id = (SELECT auth.uid())
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
+)
+WITH CHECK (
+    invited_user_id = (SELECT auth.uid())
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
+);
 
-CREATE POLICY "Organizers can revoke or invitees can delete invitations"
+CREATE POLICY "Event managers or invitees can delete invitations"
 ON public.event_invitations
 FOR DELETE
 TO authenticated
 USING (
     invited_user_id = (SELECT auth.uid())
-    OR EXISTS (
-        SELECT 1 FROM public.events e
-        JOIN public.calendars c ON c.id = e.calendar_id
-        WHERE e.id = event_invitations.event_id
-          AND c.user_id = (SELECT auth.uid())
-    )
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
 );
 
 
