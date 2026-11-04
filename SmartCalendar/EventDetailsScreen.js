@@ -1,13 +1,17 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCalendar } from './CalendarContext';
+import { useEvents } from './EventContext';
 import {
   Modal,
   View,
   Text,
   Pressable,
   StyleSheet,
+  ScrollView,
+  TextInput,
+  Keyboard,
 } from 'react-native';
 
 export default function EventDetailsScreen({
@@ -19,6 +23,42 @@ export default function EventDetailsScreen({
 }) {
   // Access the calendars created in CalendarContext
   const { calendars } = useCalendar();
+  const { updateEvent } = useEvents();
+  const [showInvitePopup, setShowInvitePopup] = useState(false);
+  const [friendSearch, setFriendSearch] = useState('');
+  const [selectedFriends, setSelectedFriends] = useState([]);
+
+
+  const openInvitePopup = () => {
+    setSelectedFriends([...(event?.guestIds || [])]);
+    setFriendSearch('');
+    setShowInvitePopup(true);
+  };
+
+  // Temporary guest-mode friends
+  const guestFriends = [
+    { id: 'guest-1', name: 'Alex Johnson', username: 'alexj' },
+    { id: 'guest-2', name: 'Sarah Chen', username: 'sarahc' },
+    { id: 'guest-3', name: 'Michael Brown', username: 'michaelb' },
+    { id: 'guest-4', name: 'Emily Davis', username: 'emilyd' },
+    { id: 'guest-5', name: 'Jordan Lee', username: 'jordanl' },
+  ];
+
+  
+  const filteredFriends = guestFriends.filter((friend) =>
+    `${friend.name} ${friend.username}`
+      .toLowerCase()
+      .includes(friendSearch.trim().toLowerCase())
+  );
+
+  const toggleFriendSelection = (friendId) => {
+    setSelectedFriends((previous) =>
+      previous.includes(friendId)
+        ? previous.filter((id) => id !== friendId)
+        : [...previous, friendId]
+    );
+  };
+
 
   if (!event) return null;
 
@@ -46,6 +86,13 @@ export default function EventDetailsScreen({
     return `${hour12}:${String(minutes).padStart(2, '0')} ${period}`;
   };
 
+    // Match saved guest IDs to guest-mode friends
+    const invitedFriends = !isGroupEvent
+      ? guestFriends.filter((friend) =>
+          (event.guestIds || []).includes(friend.id)
+        )
+      : [];
+
   const formattedDate = new Date(
     `${event.date}T00:00:00`
   ).toLocaleDateString('en-US', {
@@ -69,6 +116,113 @@ export default function EventDetailsScreen({
         />
 
         <View style={styles.modalContent}>
+        
+        {showInvitePopup && (
+          <View style={styles.invitePopupOverlay}>
+            <View style={styles.invitePopupContent}>
+              <View style={styles.invitePopupHeader}>
+                <Text style={styles.heading}>Manage Invited Friends</Text>
+                <Pressable
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setShowInvitePopup(false);
+                  }}
+                >
+                  <Ionicons name="close" size={24} color="#555" />
+                </Pressable>
+              </View>
+
+              <View style={styles.inviteSearchContainer}>
+                <Ionicons name="search-outline" size={20} color="#888" />
+                <TextInput
+                  style={styles.inviteSearchInput}
+                  placeholder="Search friends..."
+                  placeholderTextColor="#999"
+                  value={friendSearch}
+                  onChangeText={setFriendSearch}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+
+              <ScrollView
+                style={styles.inviteFriendsList}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+              >
+                {filteredFriends.length > 0 ? (
+                  filteredFriends.map((friend) => (
+                    <Pressable
+                      key={friend.id}
+                      style={styles.inviteFriendRow}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        toggleFriendSelection(friend.id);
+                      }}
+                    >
+                      <View style={styles.invitedFriendAvatar}>
+                        <Text style={styles.invitedFriendInitial}>
+                          {friend.name.charAt(0)}
+                        </Text>
+                      </View>
+
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.invitedFriendName}>{friend.name}</Text>
+                        <Text style={styles.invitedFriendUsername}>
+                          @{friend.username}
+                        </Text>
+                      </View>
+
+                      <Ionicons
+                        name={
+                          selectedFriends.includes(friend.id)
+                            ? 'checkbox'
+                            : 'square-outline'
+                        }
+                        size={25}
+                        color={
+                          selectedFriends.includes(friend.id)
+                            ? '#555555'
+                            : '#AAAAAA'
+                        }
+                      />
+                    </Pressable>
+                  ))
+                ) : (
+                  <Text style={styles.inviteEmptyText}>
+                    No matching friends found.
+                  </Text>
+                )}
+              </ScrollView>
+              
+              <Pressable
+                style={styles.inviteDoneButton}
+                onPress={async () => {
+                  Keyboard.dismiss();
+
+                  try {
+                    await updateEvent(event.id, {
+                      ...event,
+                      guestIds: selectedFriends,
+                    });
+
+                    setShowInvitePopup(false);
+                    console.log('Updated event invitations:', selectedFriends);
+                  } catch (error) {
+                    console.error('Failed to update invitations:', error);
+                  }
+                }}
+              >
+
+                <Text style={styles.inviteDoneText}>
+                  Done ({selectedFriends.length})
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+
           <View style={styles.header}>
             <Text style={styles.heading}>Event Details</Text>
 
@@ -110,6 +264,52 @@ export default function EventDetailsScreen({
           <Text style={styles.value}>
             {event.description || 'No description'}
           </Text>
+            
+          {/* Invited friends for personal events */}
+          {!isGroupEvent && invitedFriends.length > 0 && (
+            <View style={styles.invitedFriendsSection}>
+              <Text style={styles.label}>
+                Invited Friends ({invitedFriends.length})
+              </Text>
+
+              {invitedFriends.map((friend) => (
+                <View key={friend.id} style={styles.invitedFriendRow}>
+                  <View style={styles.invitedFriendAvatar}>
+                    <Text style={styles.invitedFriendInitial}>
+                      {friend.name.charAt(0)}
+                    </Text>
+                  </View>
+
+                  <View>
+                    <Text style={styles.invitedFriendName}>
+                      {friend.name}
+                    </Text>
+                    <Text style={styles.invitedFriendUsername}>
+                      @{friend.username}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Manage invitations for personal events */}
+          {!isGroupEvent && (
+            <Pressable
+              style={styles.inviteFriendsButton}
+              onPress={openInvitePopup}
+            >
+              <Ionicons
+                name="person-add-outline"
+                size={20}
+                color="#555555"
+              />
+              <Text style={styles.inviteFriendsButtonText}>
+                Manage Invited Friends
+              </Text>
+            </Pressable>
+          )}
+
 
           <View style={styles.buttonRow}>
             <Pressable
@@ -219,4 +419,142 @@ const styles = StyleSheet.create({
     color: '#222222',
     flexShrink: 1,
   },
+  
+  invitedFriendsSection: {
+    marginBottom: 16,
+  },
+
+  invitedFriendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 12,
+  },
+
+  invitedFriendAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E5E7EB',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  invitedFriendInitial: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#555',
+  },
+
+  invitedFriendName: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#222',
+  },
+
+  invitedFriendUsername: {
+    fontSize: 12,
+    color: '#888',
+    marginTop: 2,
+  },
+  
+  inviteFriendsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 10,
+    paddingVertical: 13,
+    marginBottom: 12,
+    backgroundColor: '#FFFFFF',
+  },
+
+  inviteFriendsButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#555555',
+  },
+  
+  invitePopupOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+    borderRadius: 18,
+  },
+
+  invitePopupContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 24,
+    width: '90%',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  
+  invitePopupHeader: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  inviteSearchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3F4F6',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 46,
+    gap: 8,
+    marginTop: 20,
+    width: '100%',
+  },
+
+  inviteSearchInput: {
+    flex: 1,
+    fontSize: 15,
+    color: '#222',
+  },
+
+  inviteFriendsList: {
+    width: '100%',
+    maxHeight: 240,
+    marginTop: 12,
+  },
+
+  inviteFriendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F0F0',
+    gap: 10,
+  },
+
+  inviteEmptyText: {
+    color: '#888',
+    textAlign: 'center',
+    marginVertical: 24,
+  },
+
+  inviteDoneButton: {
+    width: '100%',
+    backgroundColor: '#555555',
+    borderRadius: 10,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 16,
+  },
+
+  inviteDoneText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+
 });
