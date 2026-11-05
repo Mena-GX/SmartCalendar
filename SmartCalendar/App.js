@@ -7,6 +7,11 @@ import { AuthProvider, useAuth } from './AuthContext';
 import { CalendarProvider } from './CalendarContext';
 import { FriendsProvider } from './FriendsContext';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Platform } from 'react-native';
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+} from 'react-native-safe-area-context';
 
 import LoadingScreen from './LoadingScreen';
 import LoginScreen from './LoginScreen';
@@ -26,9 +31,20 @@ const Stack = createNativeStackNavigator();
 
 export default function App() {
   return (
-    <AuthProvider>
-      <RootScreens />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <SafeAreaView
+        style={{
+          flex: 1,
+          backgroundColor: '#fff',
+          marginTop: Platform.OS === 'ios' ? -45 : 0, //change minus value to adjust the top margin for iOS
+        }}
+        edges={Platform.OS === 'ios' ? ['top'] : []}
+      >
+        <AuthProvider>
+          <RootScreens />
+        </AuthProvider>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
@@ -61,7 +77,7 @@ function RootScreens() {
   }
 
   return (
-    <GestureHandlerRootView>
+    <GestureHandlerRootView style={{ flex: 1 }}>
       <FriendsProvider>
         <EventProvider>
           <CalendarProvider>

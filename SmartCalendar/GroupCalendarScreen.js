@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View, Pressable, ScrollView, Alert, Modal, TextInput, ActivityIndicator } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView, Alert, Modal, TextInput, ActivityIndicator, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useMemo, useState} from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -13,7 +14,7 @@ import { useUserSearch } from './UserSearch';
 
 export default function GroupCalendarScreen({navigation, route}){
 
-
+    const insets = useSafeAreaInsets();
     const {groupId, groupName} = route.params;
 
     const [showGroupSettings, setShowGroupSettings] = useState(false);
@@ -780,7 +781,16 @@ export default function GroupCalendarScreen({navigation, route}){
                 />
 
 
-                    <View style={styles.sidebarPanel}>
+                    <View
+                        style={[
+                            styles.sidebarPanel,
+                            {
+                                paddingTop: Platform.OS === 'ios'
+                                    ? insets.top + 125
+                                    : 20,
+                            },
+                        ]}
+                    >
                         <View style={styles.sidebarHeader}>
                             <View>
                                 <Text style={styles.sidebarTitle}>
