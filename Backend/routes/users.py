@@ -169,11 +169,9 @@ def upload_avatar(user_id=None):
     except Exception as e:
         return handle_db_error(e, "update profile avatar")
 
-    # Sync metadata to auth.users so JWT claims stay updated
-    try:
-        supabase.auth.admin.update_user_by_id(current_id, {"user_metadata": {"avatar_url": avatar_data_uri}})
-    except Exception as e:
-        logger.warning("Failed to sync user_metadata avatar_url for %s: %s", current_id, e)
+    # Note: Do NOT store the base64 avatar in user_metadata, as Supabase Auth encodes
+    # user_metadata directly into JWT claims, which will cause HTTP 431 (Header line too long).
+    # The avatar is stored purely in the database (public.profiles.avatar_url).
 
     updated_profile = res.data[0] if res.data else {"id": current_id, "avatar_url": avatar_data_uri}
     return {
