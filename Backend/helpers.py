@@ -3,8 +3,6 @@ from functools import wraps
 import logging
 import os
 import re
-import threading
-import time
 from typing import Optional, Dict, Any, List, Tuple
 from uuid import UUID
 from dotenv import load_dotenv
@@ -49,19 +47,6 @@ def get_personal_calendar_id(user_id):
     )
     return created.data[0]["id"]
 
-# In-memory auth token cache: { token: (user_obj, expire_timestamp) }
-_TOKEN_CACHE: Dict[str, Tuple[Any, float]] = {}
-_CACHE_LOCK = threading.Lock()
-TOKEN_CACHE_TTL = 60  # Cache verified tokens for 60 seconds
-
-def invalidate_token_cache(token: Optional[str] = None):
-    """Invalidates a specific cached token, or clears the entire auth cache if token is None."""
-    with _CACHE_LOCK:
-        if token:
-            _TOKEN_CACHE.pop(token, None)
-        else:
-            _TOKEN_CACHE.clear()
-
 def auth_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
@@ -69,27 +54,10 @@ def auth_required(f):
         if not auth_header or not auth_header.startswith("Bearer "):
             return {"error": "Missing or invalid authorization header"}, 401
         jwt_token = auth_header.split()[1]
-
-        # 1. Fast path: check in-memory TTL cache (0 network calls)
-        now = time.time()
-        with _CACHE_LOCK:
-            cached = _TOKEN_CACHE.get(jwt_token)
-            if cached and now < cached[1]:
-                g.current_user = cached[0]
-                g.access_token = jwt_token
-                return f(*args, **kwargs)
-
-        # 2. Slow path: verify with Supabase and cache result
         try:
             user_response = supabase.auth.get_user(jwt_token)
             g.current_user = user_response.user
             g.access_token = jwt_token
-
-            with _CACHE_LOCK:
-                # Keep cache bounded to avoid memory leaks
-                if len(_TOKEN_CACHE) > 1000:
-                    _TOKEN_CACHE.clear()
-                _TOKEN_CACHE[jwt_token] = (user_response.user, now + TOKEN_CACHE_TTL)
         except Exception as e:
             return {"error": "Invalid or expired token", "details": str(e)}, 401
 
