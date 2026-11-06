@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View, Pressable, ScrollView, Alert, TouchableOpacity, Modal } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView, Alert, TouchableOpacity, Modal, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useMemo, useState } from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -9,6 +10,7 @@ import { useCalendar } from './CalendarContext';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 export default function HomeScreen({ navigation, route }) {
+    const insets = useSafeAreaInsets();
     const { events, deleteEvent } = useEvents();
     //month = calendar view
     //day = day view with timeline
@@ -293,7 +295,16 @@ export default function HomeScreen({ navigation, route }) {
                         onPress={closeSidebar}
                     />
 
-                    <View style={styles.sidebar}>
+                    <View
+                        style={[
+                            styles.sidebar,
+                            {
+                                paddingTop: Platform.OS === 'ios'
+                                    ? Math.max(20, insets.top - 45 + 55)
+                                    : 20,
+                            },
+                        ]}
+                    >
                         <View style={styles.sidebarHeader}>
                             <Text style={styles.sidebarTitle}>
                                 {editMode ? 'Edit Calendars' : 'Calendars'}

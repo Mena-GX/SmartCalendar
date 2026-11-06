@@ -18,7 +18,12 @@ export async function saveSession(newSession, user) {
   await SecureStore.setItemAsync(ACCESS_KEY, newSession.access_token);
   await SecureStore.setItemAsync(REFRESH_KEY, newSession.refresh_token);
   if (user) {
-    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(user));
+    // Avoid persisting large avatar Data URIs to SecureStore
+    const userToSave = { ...user };
+    if (userToSave.avatar_url && userToSave.avatar_url.length > 512) {
+      delete userToSave.avatar_url;
+    }
+    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(userToSave));
   }
 }
 
@@ -27,15 +32,35 @@ export async function loadSession() {
   const refresh_token = await SecureStore.getItemAsync(REFRESH_KEY);
   const user = await SecureStore.getItemAsync(USER_KEY);
   if (!access_token || !refresh_token) return null;
+
+  // Discard abnormally oversized tokens (>4KB) from legacy user_metadata
+  if (access_token.length > 4096) {
+    console.warn('Cached access token is oversized (>4KB). Clearing session.');
+    await clearSession();
+    return null;
+  }
+
   session = { access_token, refresh_token };
   return { session, user: user ? JSON.parse(user) : null };
 }
 
 export async function clearSession() {
   session = null;
-  await SecureStore.deleteItemAsync(ACCESS_KEY);
-  await SecureStore.deleteItemAsync(REFRESH_KEY);
-  await SecureStore.deleteItemAsync(USER_KEY);
+  try {
+    await SecureStore.deleteItemAsync(ACCESS_KEY);
+  } catch (e) {
+    console.warn('Failed to delete access token:', e);
+  }
+  try {
+    await SecureStore.deleteItemAsync(REFRESH_KEY);
+  } catch (e) {
+    console.warn('Failed to delete refresh token:', e);
+  }
+  try {
+    await SecureStore.deleteItemAsync(USER_KEY);
+  } catch (e) {
+    console.warn('Failed to delete cached user:', e);
+  }
 }
 
 async function request(path, { method = 'GET', body, auth = true } = {}) {
@@ -70,14 +95,18 @@ export async function apiFetch(path, options = {}) {
 
   let response = await request(path, options);
 
-  // access tokens expire hourly, so retry once with a refreshed one
-  if (response.status === 401 && options.auth !== false && session) {
-    if (await refreshSession()) {
+  // Access tokens expire hourly, or might be 431 if legacy oversized token
+  if ((response.status === 401 || response.status === 431) && options.auth !== false && session) {
+    if (response.status === 401 && await refreshSession()) {
       response = await request(path, options);
     } else {
       await clearSession();
       onSessionExpired();
-      throw new Error('Your session has expired. Please log in again.');
+      throw new Error(
+        response.status === 431
+          ? 'Your saved session is invalid (request header too large). Please log in again.'
+          : 'Your session has expired. Please log in again.'
+      );
     }
   }
 

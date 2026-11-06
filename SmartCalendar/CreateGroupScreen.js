@@ -122,7 +122,7 @@ export default function CreateGroupScreen({navigation}){
                     placeholderTextColor='#888888'
                     value={name}
                     onChangeText={setName}
-                    maxLength={100}
+                    maxLength={30}
                     autoCapitalize='words'
                     returnKeyType='next'
                 />

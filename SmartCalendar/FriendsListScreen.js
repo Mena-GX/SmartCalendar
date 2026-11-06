@@ -304,7 +304,18 @@ export default function FriendsListScreen({navigation}){
         <View style={styles.container}>
             {/* Header */}
             <View style={styles.header}>
-                <View style={styles.headerSpacer} />
+                <Pressable
+                    style={styles.backButton}
+                    onPress={() => navigation.goBack()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
+                >
+                    <Ionicons
+                        name="arrow-back"
+                        size={26}
+                        color="#2978d0"
+                    />
+                </Pressable>
 
                 <Text style={styles.title}>My Friends</Text>
 
@@ -813,5 +824,12 @@ const styles = StyleSheet.create({
         color: '#fff',
         fontSize: 15,
         fontWeight: '600',
+    },
+
+    backButton: {
+        width: 40,
+        height: 40, 
+        alignItems: 'center',
+        justifyContent: 'center',
     },
 });

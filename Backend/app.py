@@ -1,3 +1,9 @@
+import http.client
+
+# Increase HTTP header line limit (default 64KB) so Werkzeug doesn't reject
+# clients holding legacy oversized tokens with HTTP 431 before they can be refreshed.
+http.client._MAXLINE = 4 * 1024 * 1024
+
 from flask import Flask
 from logging_config import setup_logging
 

@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View, Pressable, ScrollView, Alert, Modal, TextInput, ActivityIndicator } from 'react-native';
+import { StyleSheet, Text, View, Pressable, ScrollView, Alert, Modal, TextInput, ActivityIndicator, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useMemo, useState} from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -13,7 +14,7 @@ import { useUserSearch } from './UserSearch';
 
 export default function GroupCalendarScreen({navigation, route}){
 
-
+    const insets = useSafeAreaInsets();
     const {groupId, groupName} = route.params;
 
     const [showGroupSettings, setShowGroupSettings] = useState(false);
@@ -377,7 +378,13 @@ export default function GroupCalendarScreen({navigation, route}){
                     <Ionicons name="arrow-back-outline" size={24}/>
                 </Pressable>
 
-                <Text style={styles.title} numberOfLines={1}>{groupName}</Text>
+                <Text
+                style={styles.title}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                >
+                {groupName}
+                </Text>
 
                 <Pressable
                     onPress={() => setShowGroupSettings(true)}
@@ -776,12 +783,26 @@ export default function GroupCalendarScreen({navigation, route}){
                 onRequestClose={() => setShowMemberSidebar(false)}
             >
                 <View style={styles.sidebarOverlay}>
-                    <Pressable
-                        style={styles.sidebarBackdrop}
-                        onPress={() => setShowMemberSidebar(false)}
-                    />
+                <Pressable
+                    style={styles.sidebarBackdrop}
+                    onPress={() => {
+                    setShowMemberSidebar(false);
+                    setSelectedMemberId(null);
+                    }}
+                    accessibilityLabel="Close group sidebar"
+                />
 
-                    <View style={styles.sidebarPanel}>
+
+                    <View
+                        style={[
+                            styles.sidebarPanel,
+                            {
+                                paddingTop: Platform.OS === 'ios'
+                                    ? insets.top + 125
+                                    : 20,
+                            },
+                        ]}
+                    >
                         <View style={styles.sidebarHeader}>
                             <View>
                                 <Text style={styles.sidebarTitle}>
@@ -1290,8 +1311,10 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 25,
     fontWeight: 'bold',
-    //height: 30,
-  },
+    flex: 1,
+    minWidth: 0,
+    marginHorizontal: 10,
+    },
 
   calendar: {
     marginHorizontal: 5,
@@ -1432,21 +1455,21 @@ sidebarOverlay: {
 },
 
 sidebarBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.1)',
+  flex: 1,
+  backgroundColor: 'rgba(0,0,0,0.25)',
 },
 
 sidebarPanel: {
-    width: '85%',
-    height: '85%',
-    backgroundColor: '#fff',
-    paddingHorizontal: 18,
-    paddingTop: 20,
-    paddingBottom: 25,
-    marginTop: 130,
-    borderTopLeftRadius: 15,
-    borderBottomLeftRadius: 15,
-    elevation: 12,
+  width: 230,
+  maxWidth: '80%',
+  height: '100%',
+  backgroundColor: '#FFFFFF',
+  padding: 20,
+  elevation: 10,
+  shadowColor: '#000',
+  shadowOffset: { width: -2, height: 0 },
+  shadowOpacity: 0.2,
+  shadowRadius: 5,
 },
 
 sidebarHeader: {

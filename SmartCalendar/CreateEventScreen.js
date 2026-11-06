@@ -2,14 +2,18 @@
 import React, { useRef, useState } from 'react';
 
 import {
-  Alert,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+    Alert,
+    Animated,
+    Keyboard,
+    Modal,
+    PanResponder,
+    Platform,
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
 } from 'react-native';
 
 import { Calendar } from 'react-native-calendars';
@@ -143,6 +147,136 @@ export default function CreateEventScreen({ navigation, route }) {
   const [showEndPicker, setShowEndPicker] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+  // Friends invitation popup (frontend only)
+  const [showFriendsPopup, setShowFriendsPopup] = useState(false);
+  const [friendSearch, setFriendSearch] = useState('');
+  
+const [selectedFriends, setSelectedFriends] = useState(
+  existingEvent?.guestIds || []
+);
+
+  
+  // Temporary friends for guest mode
+  const guestFriends = [
+    { id: 'guest-1', name: 'Alex Johnson', username: 'alexj' },
+    { id: 'guest-2', name: 'Sarah Chen', username: 'sarahc' },
+    { id: 'guest-3', name: 'Michael Brown', username: 'michaelb' },
+    { id: 'guest-4', name: 'Emily Davis', username: 'emilyd' },
+    { id: 'guest-5', name: 'Jordan Lee', username: 'jordanl' },
+  ];
+
+  // Only show sample friends when using guest mode
+  const availableFriends = !user ? guestFriends : [];
+
+  // Filter by name or username
+  const filteredFriends = availableFriends.filter((friend) =>
+    `${friend.name} ${friend.username}`
+      .toLowerCase()
+      .includes(friendSearch.trim().toLowerCase())
+  );
+
+  
+  // Select or deselect a friend
+  const toggleFriendSelection = (friendId) => {
+    setSelectedFriends((previous) =>
+      previous.includes(friendId)
+        ? previous.filter((id) => id !== friendId)
+        : [...previous, friendId]
+    );
+  };
+
+
+  const friendSearchRef = useRef(null);
+
+  
+  // Bottom sheet animations
+  const sheetTranslateY = useRef(new Animated.Value(900)).current;
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+
+  const openFriendsPopup = () => {
+    sheetTranslateY.stopAnimation();
+    backdropOpacity.stopAnimation();
+
+    sheetTranslateY.setValue(900);
+    backdropOpacity.setValue(0);
+    setShowFriendsPopup(true);
+  };
+
+  const animateFriendsOpen = () => {
+    Animated.parallel([
+      Animated.timing(sheetTranslateY, {
+        toValue: 0,
+        duration: 320,
+        useNativeDriver: false,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 320,
+        useNativeDriver: false,
+      }),
+    ]).start();
+  };
+
+  const closeFriendsPopup = () => {
+    Animated.parallel([
+      Animated.timing(sheetTranslateY, {
+        toValue: 900,
+        duration: 260,
+        useNativeDriver: false,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 0,
+        duration: 260,
+        useNativeDriver: false,
+      }),
+    ]).start(({ finished }) => {
+      if (finished) setShowFriendsPopup(false);
+    });
+  };
+  
+  const friendsPanResponder = useRef(
+    
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+
+      onPanResponderGrant: () => {
+        Keyboard.dismiss();
+      },
+
+      onMoveShouldSetPanResponder: (_, gesture) =>
+        gesture.dy > 5 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+
+      onPanResponderMove: (_, gesture) => {
+        if (gesture.dy > 0) {
+          sheetTranslateY.setValue(gesture.dy);
+        }
+      },
+
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy > 100 || (gesture.dy > 20 && gesture.vy > 0.8)) {
+          closeFriendsPopup();
+        } else {
+          Animated.spring(sheetTranslateY, {
+            toValue: 0,
+            tension: 65,
+            friction: 11,
+            useNativeDriver: false,
+          }).start();
+        }
+      },
+
+      onPanResponderTerminate: () => {
+        Animated.spring(sheetTranslateY, {
+          toValue: 0,
+          tension: 65,
+          friction: 11,
+          useNativeDriver: false,
+        }).start();
+      },
+    })
+  ).current;
+
+
 
   // Scroll position for the Description field
   const scrollViewRef = useRef(null);
@@ -260,6 +394,7 @@ export default function CreateEventScreen({ navigation, route }) {
                 ? selectedCalendarData.groupId
                 : null,
       color: selectedCalendarColor,
+      guestIds: selectedFriends,
     };
 
     try {
@@ -645,6 +780,33 @@ export default function CreateEventScreen({ navigation, route }) {
         )}
 
 
+        {/* Invite Friends */}
+        <Text style={styles.label}>Invite Friends (Optional)</Text>
+
+        <Pressable
+          style={styles.selectorButton}
+          onPress={openFriendsPopup}
+        >
+          <View style={styles.calendarOptionRow}>
+            <Ionicons
+              name="person-add-outline"
+              size={20}
+              color="#555"
+            />
+            <Text style={styles.selectorText}>
+              {selectedFriends.length > 0
+                ? `${selectedFriends.length} friend(s) selected`
+                : 'Add Friends'}
+            </Text>
+          </View>
+
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color="#555"
+          />
+        </Pressable>
+
         {/* Description */}
         <Text style={styles.label}>
           Description (Optional)
@@ -704,6 +866,152 @@ export default function CreateEventScreen({ navigation, route }) {
           </Text>
         </Pressable>
       </ScrollView>
+
+      {/* Add Friends Popup */}
+      <Modal
+        visible={showFriendsPopup}
+        transparent={true}
+        animationType="none"
+        onShow={animateFriendsOpen}
+        onRequestClose={closeFriendsPopup}
+      >
+        
+      <View style={styles.friendsOverlay}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.friendsDimBackground,
+            { opacity: backdropOpacity },
+          ]}
+        />
+
+        <Pressable
+          style={styles.friendsBackdrop}
+          onPress={closeFriendsPopup}
+        />
+
+          <Animated.View
+            style={[
+              styles.friendsSheet,
+              { transform: [{ translateY: sheetTranslateY }] },
+            ]}
+          >
+          {/* Drag handle to close popup */}
+          <View
+            {...friendsPanResponder.panHandlers}
+            onTouchStart={() => {
+              friendSearchRef.current?.blur();
+              Keyboard.dismiss();
+            }}
+            style={styles.friendsDragArea}
+          >
+            <View style={styles.friendsDragHandle} />
+          </View>
+
+          <View style={styles.friendsHeader}>
+            <Text style={styles.friendsTitle}>Add Friends</Text>
+
+            <Pressable onPress={closeFriendsPopup}>
+              <Ionicons name="close" size={26} color="#333" />
+            </Pressable>
+          </View>
+
+            {/* Search for friends */}
+            <View style={styles.friendsSearchContainer}>
+              <Ionicons name="search-outline" size={20} color="#888" />
+
+              <TextInput
+                ref={friendSearchRef}
+                style={styles.friendsSearchInput}
+                placeholder="Search friends..."
+                placeholderTextColor="#999"
+                value={friendSearch}
+                onChangeText={setFriendSearch}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+
+              {friendSearch.length > 0 && (
+                <Pressable onPress={() => setFriendSearch('')}>
+                  <Ionicons name="close-circle" size={20} color="#888" />
+                </Pressable>
+              )}
+            </View>
+
+            
+            {/* Friends list */}
+            <ScrollView
+              style={{ flex: 1, marginTop: 16 }}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+            >
+              {filteredFriends.length > 0 ? (
+                filteredFriends.map((friend) => (
+                  
+                  <Pressable
+                    key={friend.id}
+                    style={styles.friendRow}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      toggleFriendSelection(friend.id);
+                    }}
+                  >
+                    <View style={styles.friendAvatar}>
+                      <Text style={styles.friendAvatarText}>
+                        {friend.name.charAt(0)}
+                      </Text>
+                    </View>
+
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.friendName}>
+                        {friend.name}
+                      </Text>
+                      <Text style={styles.friendUsername}>
+                        @{friend.username}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={
+                        selectedFriends.includes(friend.id)
+                          ? 'checkbox'
+                          : 'square-outline'
+                      }
+                      size={25}
+                      color={
+                        selectedFriends.includes(friend.id)
+                          ? '#555555'
+                          : '#AAAAAA'
+                      }
+                    />
+                  </Pressable>
+                ))
+              ) : (
+                <Text style={styles.friendsEmptyText}>
+                  {user ? 'Friends will appear here.' : 'No matching friends found.'}
+                </Text>
+              )}
+            </ScrollView>
+            
+            
+            {/* Confirm selected friends */}
+            <Pressable
+              style={styles.friendsConfirmButton}
+              onPress={() => {
+                friendSearchRef.current?.blur();
+                Keyboard.dismiss();
+                closeFriendsPopup();
+              }}
+            >
+              <Text style={styles.friendsConfirmText}>
+                Done ({selectedFriends.length})
+              </Text>
+            </Pressable>
+
+
+          </Animated.View>
+        </View>
+        </Modal>
+
     </View>
   );
 }
@@ -925,4 +1233,125 @@ const styles = StyleSheet.create({
   createButtonTextDisabled: {
     color: '#777777',
   },
+  
+  friendsOverlay: {
+    flex: 1,
+  },
+
+  friendsDimBackground: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+
+  friendsBackdrop: {
+    flex: 1,
+  },
+
+  friendsSheet: {
+    height: '84%',
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 22,
+  },
+
+  friendsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  friendsTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#222',
+  },
+  
+  friendsSearchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3F4F6',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    marginTop: 22,
+    height: 50,
+    gap: 10,
+  },
+
+  friendsSearchInput: {
+    flex: 1,
+    fontSize: 16,
+    color: '#222',
+  },
+  
+  friendsDragArea: {
+    height: 42,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  friendsDragHandle: {
+    width: 42,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#D1D5DB',
+  },
+  
+  friendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0F0F0',
+    gap: 12,
+  },
+
+  friendAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#E5E7EB',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  friendAvatarText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#555',
+  },
+
+  friendName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#222',
+  },
+
+  friendUsername: {
+    fontSize: 13,
+    color: '#888',
+    marginTop: 3,
+  },
+
+  friendsEmptyText: {
+    textAlign: 'center',
+    color: '#888',
+    marginTop: 30,
+    fontSize: 15,
+  },
+  
+  friendsConfirmButton: {
+    backgroundColor: '#555555',
+    borderRadius: 12,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginTop: 16,
+  },
+
+  friendsConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+
 });
