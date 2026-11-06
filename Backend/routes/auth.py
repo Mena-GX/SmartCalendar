@@ -1,5 +1,9 @@
+import logging
+
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, new_auth_client, handle_db_error
+from helpers import supabase, auth_required, new_auth_client, handle_db_error, hand_off_admin_groups
+
+logger = logging.getLogger("smart_calendar.auth")
 
 auth = Blueprint("auth", __name__)
 
@@ -143,24 +147,33 @@ def edit_account():
 @auth_required
 def delete_account():
     user_id = g.current_user.id
+
+    # runs first so a failure here leaves the account intact
+    try:
+        hand_off_admin_groups(user_id)
+    except Exception as e:
+        return handle_db_error(e, f"hand off admin groups for user {user_id}")
+
     try:
         # 1. Revoke all active sessions globally so access/refresh tokens are immediately invalidated
         if hasattr(g, "access_token") and g.access_token:
             try:
                 supabase.auth.admin.sign_out(g.access_token, "global")
-            except Exception:
-                pass
+            except Exception as e:
+                # deleting the auth user below ends these sessions anyway
+                logger.warning("global sign out failed for user %s: %s", user_id, e)
 
         # 2. Delete public profile data (cascades to calendars, events, etc.)
         try:
             supabase.table("profiles").delete().eq("id", user_id).execute()
-        except Exception:
-            pass
+        except Exception as e:
+            # profiles cascade from auth.users, so step 3 still removes the row
+            logger.warning("delete from profiles failed for user %s: %s", user_id, e)
 
         # 3. Permanently delete the auth user from Supabase
         supabase.auth.admin.delete_user(user_id)
     except Exception as e:
-        return handle_db_error(e)
+        return handle_db_error(e, f"delete auth user {user_id}")
 
     return "", 204
 

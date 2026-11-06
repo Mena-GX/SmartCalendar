@@ -156,8 +156,8 @@ export default function CreateGroupScreen({navigation}){
                     <Ionicons name='people-outline' size={22} color='#3c74cf'/>
 
                     <Text style={styles.infoText}>
-                        After creating the group, open it and tap Add Member
-                        to invite people by username.
+                        After creating the group, open it and tap Invite Member
+                        to invite your friends.
                     </Text>
                 </View>
 

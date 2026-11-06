@@ -11,7 +11,6 @@ import { useAuth } from './AuthContext';
 import {
     apiFetch,
     fromApiGroup,
-    fromApiMember,
     fromApiCalendar,
     fetchCalendars,
     createCalendarApi,
@@ -20,6 +19,9 @@ import {
     importCalendarApi,
     syncCalendarApi,
     toggleGroupFavoriteApi,
+    sendGroupInviteApi,
+    fetchGroupInvitesApi,
+    respondGroupInviteApi,
 } from './api';
 
 const CalendarContext = createContext(null);
@@ -101,6 +103,9 @@ export function CalendarProvider({children}){
     ]);
 
     const [groups, setGroups] = useState([]);
+
+    // Pending invitations sent to the signed-in user
+    const [groupInvites, setGroupInvites] = useState([]);
 
     //personal is selected by default
     const [selectedCalendarIds, setSelectedCalendarIds] = useState(['personal']);
@@ -503,15 +508,27 @@ const addGroup = (group) => {
         return fetchPromise;
     }, [userId, mergeServerGroups]);
 
+    const refreshGroupInvites = useCallback(async () => {
+        if (!userId) return;
+        try {
+            setGroupInvites(await fetchGroupInvitesApi());
+        } catch (error) {
+            console.error('Failed to load group invites:', error.message);
+        }
+    }, [userId]);
+
     // Wait for saved data first so it doesn't overwrite the fresh calendars & groups
     useEffect(() => {
         if (loaded) {
             if (userId) {
                 refreshCalendars();
                 refreshGroups();
+                refreshGroupInvites();
+            } else {
+                setGroupInvites([]);
             }
         }
-    }, [loaded, userId, refreshCalendars, refreshGroups]);
+    }, [loaded, userId, refreshCalendars, refreshGroups, refreshGroupInvites]);
 
     // Create a group on the backend, or locally in guest mode
     const createGroup = async ({ name, description }) => {
@@ -551,19 +568,25 @@ const addGroup = (group) => {
         return group;
     };
 
-    // Add a new member and assign a random color.
-    // Signed-in users add through the backend; guests add locally.
-    const addGroupMember = async (groupId, member) => {
-        let newMember = member;
+    // Invite a friend to a group. They join once they accept, so local members don't change.
+    const inviteGroupMember = async (groupId, member) => {
+        return await sendGroupInviteApi(groupId, member.id);
+    };
 
-        if (user) {
-            const data = await apiFetch(`/groups/${groupId}/members`, {
-                method: 'POST',
-                body: { user_id: member.id },
-            });
-            newMember = fromApiMember(data.member);
+    // Accept or decline an invitation, then load the group and its calendar if accepted
+    const respondToGroupInvite = async (invitationId, accepted) => {
+        await respondGroupInviteApi(invitationId, accepted);
+        await refreshGroupInvites();
+        if (accepted) {
+            await Promise.all([
+                refreshGroups({ force: true }),
+                refreshCalendars({ force: true }),
+            ]);
         }
+    };
 
+    // Add a member locally and assign a random color (guest mode only).
+    const addGroupMember = async (groupId, member) => {
         setGroups((previous) =>
             previous.map((group) => {
                 // Only update the selected group
@@ -575,13 +598,13 @@ const addGroup = (group) => {
                     ...group,
                     members: addMemberWithColor(
                         group.members || [],
-                        newMember
+                        member
                     ),
                 };
             })
         );
 
-        return newMember;
+        return member;
     };
 
 
@@ -1007,6 +1030,10 @@ const addGroup = (group) => {
                 createGroup,
                 refreshGroups,
                 addGroupMember,
+                inviteGroupMember,
+                groupInvites,
+                refreshGroupInvites,
+                respondToGroupInvite,
                 removeGroupMember,
                 makeGroupAdmin,
                 removeTestAdmin,

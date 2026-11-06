@@ -66,8 +66,7 @@ export default function ProfileScreen({navigation}){
     const handleDeleteAccount = () => {
         Alert.alert(
             'Delete Account',
-            'Are you sure you want to delete your account? This action cannot be undone.',
-            'All calendars, events, and other items owned by you will also be deleted',
+            'Are you sure you want to delete your account? This action cannot be undone. All calendars, events, and other items owned by you will also be deleted.',
             [
                 {
                     text: 'Cancel',

@@ -185,12 +185,32 @@ export function fromApiGroup(row) {
   };
 }
 
-// group_id makes the api mark which results are already in that group
+// group_id limits results to friends and marks who is a member or already invited
 export async function searchUsers(query, groupId) {
   const params = new URLSearchParams({ q: query });
   if (groupId) params.append('group_id', groupId);
   const data = await apiFetch(`/users/?${params}`);
   return data.users;
+}
+
+export async function sendGroupInviteApi(groupId, userId) {
+  const data = await apiFetch(`/groups/${groupId}/invitations`, {
+    method: 'POST',
+    body: { user_id: userId },
+  });
+  return data.invitation;
+}
+
+export async function fetchGroupInvitesApi() {
+  const data = await apiFetch('/groups/invitations');
+  return data.invitations || [];
+}
+
+export async function respondGroupInviteApi(invitationId, accepted) {
+  return await apiFetch(`/groups/invitations/${invitationId}`, {
+    method: 'PUT',
+    body: { accepted },
+  });
 }
 
 export function fromApiCalendar(row, fallbackColor) {

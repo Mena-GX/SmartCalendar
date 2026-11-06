@@ -6,6 +6,10 @@ ALTER TABLE public.groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.group_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.event_invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notification_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_invitations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_invitations ENABLE ROW LEVEL SECURITY;
 
 
 -- ------------------------------------------------------------------------------
@@ -35,6 +39,28 @@ AS $$
     SELECT EXISTS (
         SELECT 1 FROM public.group_members
         WHERE group_id = _group_id AND user_id = (SELECT auth.uid()) AND role = 'admin'
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_manage_event(_event_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.events e
+        JOIN public.calendars c ON c.id = e.calendar_id
+        WHERE e.id = _event_id
+          AND (
+              c.user_id = (SELECT auth.uid())
+              OR (c.group_id IS NOT NULL AND EXISTS (
+                  SELECT 1 FROM public.group_members gm
+                  WHERE gm.group_id = c.group_id
+                    AND gm.user_id = (SELECT auth.uid())
+              ))
+          )
     );
 $$;
 
@@ -137,6 +163,11 @@ USING (
                       AND gm.user_id = (SELECT auth.uid())
                 ))
             )
+    )
+    OR EXISTS (
+        SELECT 1 FROM public.event_invitations ei
+        WHERE ei.event_id = events.id
+          AND ei.invited_user_id = (SELECT auth.uid())
     )
 );
 
@@ -262,11 +293,11 @@ WITH CHECK (
     OR public.is_group_admin(id)
 );
 
-CREATE POLICY "Creator can delete group"
+CREATE POLICY "Admins can delete group"
 ON public.groups
 FOR DELETE
 TO authenticated
-USING (created_by = (SELECT auth.uid()));
+USING (public.is_group_admin(id));
 
 
 -- ------------------------------------------------------------------------------
@@ -349,52 +380,48 @@ USING (
 -- ------------------------------------------------------------------------------
 -- 9. Event Invitations Policies
 -- ------------------------------------------------------------------------------
-CREATE POLICY "Users can view received invites or organizers can view sent invites"
+CREATE POLICY "Users can view event invitations they received or sent"
 ON public.event_invitations
 FOR SELECT
 TO authenticated
 USING (
     invited_user_id = (SELECT auth.uid())
-    OR EXISTS (
-        SELECT 1 FROM public.events e
-        JOIN public.calendars c ON c.id = e.calendar_id
-        WHERE e.id = event_invitations.event_id
-          AND c.user_id = (SELECT auth.uid())
-    )
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
 );
 
-CREATE POLICY "Event organizers can create invitations"
+CREATE POLICY "Event managers can create event invitations"
 ON public.event_invitations
 FOR INSERT
 TO authenticated
 WITH CHECK (
-    EXISTS (
-        SELECT 1 FROM public.events e
-        JOIN public.calendars c ON c.id = e.calendar_id
-        WHERE e.id = event_id
-          AND c.user_id = (SELECT auth.uid())
-    )
+    (invited_by = (SELECT auth.uid()) OR invited_by IS NULL)
+    AND public.can_manage_event(event_id)
 );
 
-CREATE POLICY "Invited users can update invitation status"
+CREATE POLICY "Invitees can respond or event managers can update invitations"
 ON public.event_invitations
 FOR UPDATE
 TO authenticated
-USING (invited_user_id = (SELECT auth.uid()))
-WITH CHECK (invited_user_id = (SELECT auth.uid()));
+USING (
+    invited_user_id = (SELECT auth.uid())
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
+)
+WITH CHECK (
+    invited_user_id = (SELECT auth.uid())
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
+);
 
-CREATE POLICY "Organizers can revoke or invitees can delete invitations"
+CREATE POLICY "Event managers or invitees can delete invitations"
 ON public.event_invitations
 FOR DELETE
 TO authenticated
 USING (
     invited_user_id = (SELECT auth.uid())
-    OR EXISTS (
-        SELECT 1 FROM public.events e
-        JOIN public.calendars c ON c.id = e.calendar_id
-        WHERE e.id = event_invitations.event_id
-          AND c.user_id = (SELECT auth.uid())
-    )
+    OR invited_by = (SELECT auth.uid())
+    OR public.can_manage_event(event_id)
 );
 
 
@@ -425,3 +452,84 @@ ON public.notifications
 FOR DELETE
 TO authenticated
 USING (user_id = (SELECT auth.uid()));
+
+
+-- ------------------------------------------------------------------------------
+-- 11. Push Tokens Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can manage their own push tokens"
+ON public.push_tokens
+FOR ALL
+TO authenticated
+USING (user_id = (SELECT auth.uid()))
+WITH CHECK (user_id = (SELECT auth.uid()));
+
+
+-- ------------------------------------------------------------------------------
+-- 12. Notification Preferences Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can view their own notification preferences"
+ON public.notification_preferences
+FOR SELECT
+TO authenticated
+USING (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Users can update their own notification preferences"
+ON public.notification_preferences
+FOR ALL
+TO authenticated
+USING (user_id = (SELECT auth.uid()))
+WITH CHECK (user_id = (SELECT auth.uid()));
+
+
+-- ------------------------------------------------------------------------------
+-- 13. Group Invitations Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can view invitations they received or sent"
+ON public.group_invitations
+FOR SELECT
+TO authenticated
+USING (
+    invited_user_id = (SELECT auth.uid())
+    OR invited_by = (SELECT auth.uid())
+    OR public.is_group_admin(group_id)
+);
+
+CREATE POLICY "Admins and members can create group invitations"
+ON public.group_invitations
+FOR INSERT
+TO authenticated
+WITH CHECK (
+    invited_by = (SELECT auth.uid())
+    AND public.is_group_member(group_id)
+);
+
+CREATE POLICY "Invitees can respond or admins can update invitations"
+ON public.group_invitations
+FOR UPDATE
+TO authenticated
+USING (
+    invited_user_id = (SELECT auth.uid())
+    OR public.is_group_admin(group_id)
+)
+WITH CHECK (
+    invited_user_id = (SELECT auth.uid())
+    OR public.is_group_admin(group_id)
+);
+
+
+-- ------------------------------------------------------------------------------
+-- 14. App Invitations Policies
+-- ------------------------------------------------------------------------------
+CREATE POLICY "Users can view their sent app invitations"
+ON public.app_invitations
+FOR SELECT
+TO authenticated
+USING (inviter_id = (SELECT auth.uid()));
+
+CREATE POLICY "Users can create app invitations"
+ON public.app_invitations
+FOR INSERT
+TO authenticated
+WITH CHECK (inviter_id = (SELECT auth.uid()));
+
