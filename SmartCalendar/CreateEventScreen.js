@@ -714,11 +714,12 @@ const [selectedFriends, setSelectedFriends] = useState(
             >
               {/* Display calendars from CalendarContext */}
               {calendars.map((calendar) => {
-                // Custom calendars are currently frontend-only.
+                // imported calendars mirror an external feed, so they stay read-only
                 const unavailable =
-                  !!user && 
-                  calendar.id !== 'personal' &&
-                  calendar.type !== 'group';
+                  !!user &&
+                  calendar.type !== 'group' &&
+                  !!calendar.source &&
+                  calendar.source !== 'local';
 
                 return (
                   <Pressable
@@ -757,7 +758,7 @@ const [selectedFriends, setSelectedFriends] = useState(
 
                       <Text style={styles.calendarOptionSubtitle}>
                         {unavailable
-                          ? 'Backend integration pending'
+                          ? 'Imported calendars are read-only'
                           : calendar.type === 'group'
                             ? 'Group calendar'
                             : 'Available'}
