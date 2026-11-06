@@ -372,7 +372,13 @@ export default function GroupCalendarScreen({navigation, route}){
                     <Ionicons name="arrow-back-outline" size={24}/>
                 </Pressable>
 
-                <Text style={styles.title} numberOfLines={1}>{groupName}</Text>
+                <Text
+                style={styles.title}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                >
+                {groupName}
+                </Text>
 
                 <Pressable
                     onPress={() => setShowGroupSettings(true)}
@@ -1289,8 +1295,10 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 25,
     fontWeight: 'bold',
-    //height: 30,
-  },
+    flex: 1,
+    minWidth: 0,
+    marginHorizontal: 10,
+    },
 
   calendar: {
     marginHorizontal: 5,
