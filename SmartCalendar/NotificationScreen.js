@@ -1,9 +1,9 @@
-import { StyleSheet, Text, View, Pressable, FlatList } from 'react-native';
+import { StyleSheet, Text, View, Pressable, FlatList, Alert, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 
-export default function NotificationScreen({navigation}){
+export default function NotificationScreen({ navigation }){
 
     //will initially be null, these are for testing purposes ONLY
     const [notifications, setNotifications] = useState([
@@ -12,30 +12,110 @@ export default function NotificationScreen({navigation}){
             title: "Event Updated",
             message: "Study Group has been moved to 5:30pm",
             time: "10 minutes ago",
+            isRead: false,
         },
         {
             id: 2,
             title: "Group Invitation",
             message: "You've been invited by Mena to join the 'Friend' group",
             time: "1 hour ago",
+            isRead: false,
         },
         {
             id: 3,
             title: "Event Deleted",
             message: "Friend Hangout has been deleted",
             time: "3 hour ago",
+            isRead: false,
         },
     ]);
 
+    const [editMode, setEditMode] = useState(false);
+    const [selectedNotifications, setSelectedNotifications] = useState([]);
+
+    //delete one notification
     const deleteNotifications = (id) => {
-        setNotifications((previousNotifications) =>
-            previousNotifications.filter(
-                (notifications) => notifications.id !== id
+        setNotifications(previous =>
+            previous.filter(item => item.id !== id)
+        );
+    };
+
+    //mark one notification as read
+    const markAsRead = (id) => {
+        setNotifications(previous =>
+            previous.map(item =>
+                item.id === id
+                    ? {...item, isRead: true}
+                    : item
             )
         );
     };
 
+    //mark all notifications as read
+    const markAllAsRead = () => {
+        setNotifications(previous =>
+            previous.map(item => ({
+                ...item,
+                isRead: true,
+            }))
+        );
+    };
 
+    const toggleSelection = (id) => {
+        setSelectedNotifications(previous => 
+            previous.includes(id)
+                ? previous.filter(selectedId => selectedId !== id)
+                : [...previous, id]
+        );
+    };
+
+    const selectAll = () => {
+        if(selectedNotifications.length === notifications.length){
+            setSelectedNotifications([]);
+        } else {
+            setSelectedNotifications(
+                notifications.map(item => item.id)
+            );
+        }
+    };
+
+    const cancelEdit = () => {
+        setEditMode(false);
+        setSelectedNotifications([]);
+    }
+
+    const confirmDelete = () => {
+        if(selectedNotifications.length === 0){
+            return;
+        }
+
+        Alert.alert(
+            "Delete Notifications",
+            `Are you sure you want to delete ${selectedNotifications.length} selected notification(s)? This action cannot be undone.`,
+            [
+                {
+                    text: 'Cancel',
+                    style: 'cancel',
+                },
+                {
+                    text: 'Delete',
+                    style: 'destructive',
+                    onPress: () => {
+                        setNotifications(previous =>
+                            previous.filter(
+                                item => !selectedNotifications.includes(item.id)
+                            )
+                        );
+
+                        setSelectedNotifications([]);
+                        setEditMode(false);
+                    },
+                },
+            ]
+        );
+    };
+
+    //swipe to delete
     const renderRightActions = (id) => {
         return (
             <Pressable
@@ -55,7 +135,84 @@ export default function NotificationScreen({navigation}){
         );
     };
 
-    return(
+    const renderNotification = ({ item }) => {
+        const isSelected = selectedNotifications.includes(item.id);
+
+        const card = (
+            <Pressable
+                style={[
+                    styles.notificationCard,
+                    isSelected && styles.selectedCard,
+                ]}
+                onPress={() => {
+                    if(editMode) {
+                        toggleSelection(item.id);
+                    } else {
+                        markAsRead(item.id);
+                    }
+                }}
+            >
+                <View style={styles.notificationContent}>
+                    {editMode && (
+                        <Ionicons
+                            name={
+                                isSelected
+                                    ? 'checkbox'
+                                    : 'square-outline'
+                            }
+                            size={23}
+                            color="#3978d7"
+                            style={styles.checkbox}
+                        />
+                    )}
+
+                    <View style={styles.notificationTextContainer}>
+                        <View style={styles.notificationCardHeader}>
+                            <Text style={styles.notificationTitle}>
+                                {item.title}
+                            </Text>
+
+                            <View style={styles.notificationTimeContainer}>
+                                {item.isRead === false && (
+                                    <View style={styles.unreadDot}/>
+                                )}
+
+                                <Text style={styles.notificationTime}>
+                                    {item.time}
+                                </Text>
+                            </View>
+                        </View>
+
+                        <Text
+                            style={styles.notificationMessage}
+                            numberOfLines={2}
+                            ellipsizeMode='tail'
+                        >
+                            {item.message}
+                        </Text>
+
+                    </View>
+                </View>
+            </Pressable>
+        );
+
+        if(editMode) {
+            return card;
+        }
+
+        return (
+            <Swipeable
+                renderRightActions={() =>
+                    renderRightActions(item.id)
+                }
+                overshootRight={false}
+            >
+                {card}
+            </Swipeable>
+        );
+    };
+
+    return (
         <View style={styles.container}>
 
             <View style={styles.header}>
@@ -69,71 +226,106 @@ export default function NotificationScreen({navigation}){
                         //open sidebar
                     }}
                 >
-                    <Ionicons name="settings-outline" size={24} color="black"/>
+
+                    <Ionicons
+                    name="settings-outline"
+                    size={24}
+                    color="black"
+                    
+                    />
                 </Pressable>
                 
             </View>
 
-            {/* if the length of the notifications array is 0 then return the blank UI state*/}
-            {notifications.length === 0 ? (
-                <View style={styles.detailsContainer}>
-                    <Ionicons name="notifications-outline" size={45} color="black" style={styles.notificationIcon}/>
+            {notifications.length > 0 && (
+                <View style={styles.actionHeader}>
+                    {editMode ? (
+                        <>
+                            <Pressable onPress={cancelEdit}>
+                                <Text style={styles.actionText}>
+                                    Cancel
+                                </Text>
+                            </Pressable>
 
-                    <Text style={styles.details}>
-                        You're all caught up!
-                    </Text>
+                            <Pressable onPress={selectAll}>
+                                <Text style={styles.actionText}>
+                                    {selectedNotifications.length === notifications.length
+                                        ? "Deselect All"
+                                        : "Select All"}
+                                </Text>
+                            </Pressable>
 
-                    <Text style={styles.details}>
-                        You don't have any new notifications right now.
-                    </Text>
-
-                    <Pressable 
-                    style={styles.backButton}
-                    onPress={() => {
-                                navigation.navigate('Home');
-                            }}
-                    >
-                        <Text style={styles.backButtonText}>Back to Calendar</Text>
-                    </Pressable>
-                </View>
-            // Else if return the notifications one by one in a card format
-            ) : (
-                <View style={styles.container}>
-                    <FlatList
-                        data={notifications}
-                        keyExtractor={(item) => item.id.toString()}
-                        renderItem={({item}) => (
-                            <Swipeable
-                                renderRightActions={() =>
-                                    renderRightActions(item.id)
-                                }
-                                overshootRight={false}
+                            <Pressable
+                                onPress={confirmDelete}
+                                disabled={selectedNotifications.length === 0}
                             >
-                                <View style={styles.notificationCard}>
-                                    <View style={styles.notificationCardHeader}>
-                                        <Text 
-                                        style={styles.notificationTitle}
-                                        numberOfLines={2}
-                                        ellipsizeMode='tail'>
-                                            {item.title}
-                                        </Text>
+                                <Text
+                                    style={[
+                                        styles.deleteText,
+                                        selectedNotifications.length === 0 &&
+                                        styles.disabledText,
+                                    ]}
+                                >
+                                    Delete ({selectedNotifications.length})
+                                </Text>
+                            </Pressable>
+                        </>
+            ) : (
+                <>
+                    <Pressable onPress={markAllAsRead}>
+                        <Text style={styles.actionText}>
+                            Mark All as Read
+                        </Text>
+                    </Pressable>
 
-                                        <Text style={styles.notificationTime}>{item.time}</Text>
-                                    </View>
+                    <Pressable onPress={() => setEditMode(true)}>
+                        <Text style={styles.actionText}>Edit</Text>
+                    </Pressable>
+                </>
+            )}
 
-                                    <Text 
-                                    style={styles.notificationMessage}
-                                    numberOfLines={2}
-                                    ellipsizeMode='tail'>
-                                        {item.message}
-                                    </Text>
-                                </View>
-                            </Swipeable> 
-                        )}
-                    />
-                </View> 
-            )} 
         </View>
+
+    )}
+
+        {/* if the length of the notifications array is 0 then return the blank UI state*/}
+        {notifications.length === 0 ? (
+            <View style={styles.detailsContainer}>
+                <Ionicons
+                name="notifications-outline"
+                size={45}
+                color="black"
+                style={styles.notificationIcon}
+            />
+
+                <Text style={styles.details}>
+                    You're all caught up!
+                </Text>
+
+                <Text style={styles.details}>
+                    You don't have any new notifications right now.
+                </Text>
+
+                <Pressable 
+                style={styles.backButton}
+                onPress={() => {
+                            navigation.navigate('Home');
+                        }}
+                >
+                    <Text style={styles.backButtonText}>Back to Calendar</Text>
+                </Pressable>
+            </View>
+        // Else if return the notifications one by one in a card format
+        ) : (
+            <FlatList
+                data={notifications}
+                keyExtractor={(item) => item.id.toString()}
+                renderItem={renderNotification}
+                contentContainerStyle={styles.listContent}
+                showsVerticalScrollIndicator={false}
+            />
+        )} 
+    </View>
     );
 }
 
@@ -158,11 +350,157 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 
+  actionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    marginBottom: 10
+  },
+
+  actionText: {
+    color: '#3978d7',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  deleteText: {
+    color: '#e53935',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
+  disabledText: {
+    opacity: .35,
+  },
+
+  listContent: {
+    paddingHorizontal: 5,
+    paddingTop: 5,
+    paddingBottom: 20,
+  },
+
+  notificationCard: {
+    width: '100%',
+    minHeight: 85,
+    backgroundColor: '#ffffff',
+    marginBottom: 15,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+
+    //tight shadow
+    shadowColor: '#000',
+    shadowOffset: {
+        width: 0,
+        height: 2,
+    },
+    shadowOpacity: .12,
+    shadowRadius: 2,
+
+    elevation: 4,
+
+    overflow: 'visible',
+  },
+
+  selectedCard: {
+    borderWidth: 1.5,
+    borderColor: '#3978d7',
+    backgroundColor: '#f5f9ff',
+  },
+
+  notificationContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+
+  checkbox: {
+    marginRight: 10,
+  },
+
+  notificationTextContainer: {
+    flex: 1,
+  },
+
+  notificationCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+
+  notificationTitle: {
+    flex: 1,
+    fontSize: 18,
+    paddingRight: 8,
+    fontWeight: '600',
+    color: '#222',
+  },
+
+  notificationTimeContainer: {
+    alignItems: 'flex-end',
+    justifyContent: 'flex-start',
+    minWidth: 75,
+  },
+
+  unreadDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: '#3978d7',
+    marginBottom: 5,
+  },
+
+  notificationTime: {
+    fontSize: 10,
+    color: '#777',
+  },
+
+  notificationMessage: {
+    fontSize: 12,
+    color: '#555',
+    marginTop: 8,
+    lineHeight: 17,
+  },
+
+  deleteButton: {
+    width: 90,
+    minHeight: 85,
+    backgroundColor: '#e53835',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 15,
+    borderRadius: 12,
+  },
+
+  deleteButtonText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
+  },
+
+  detailsContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+
+  notificationIcon: {
+    marginBottom: 15,
+  },
+
+  details: {
+    marginBottom: 15,
+    textAlign: 'center',
+  },
+
   backButton: {
     width: 250,
     height: 60,
     backgroundColor: '#3c74cf',
-    display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 10,
@@ -171,71 +509,5 @@ const styles = StyleSheet.create({
   backButtonText: {
     fontSize: 20,
     color: 'white',
-  },
-
-  detailsContainer: {
-    width: 300,
-    height: 300,
-    alignSelf: 'center',
-    margin: 150,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  notificationIcon: {
-    marginTop: 15,
-    marginBottom: 10,
-  },
-
-  details: {
-    marginBottom: 20,
-  },
-
-  notificationCard: {
-    width: 330,
-    height: 80,
-    backgroundColor: 'lightgrey',
-    marginBottom: 10,
-  },
-
-  notificationCardHeader: {
-    height: 45,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-
-  notificationTitle: {
-    fontSize: 20,
-    padding: 10,
-    fontWeight: '600'
-  },
-
-  notificationTime: {
-    fontSize: 10,
-    marginRight: 20,
-  },
-
-  notificationMessage: {
-    fontSize:12,
-    marginLeft: 20,
-  },
-
-  deleteButton: {
-    width: 90,
-    height: 80,
-    backgroundColor: '#e53935',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 10,
-    borderRadius: 8,
-  },
-
-  deleteButtonText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 4,
   },
 });
