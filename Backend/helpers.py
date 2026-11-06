@@ -3,10 +3,11 @@ from functools import wraps
 import logging
 import os
 import re
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, Any, List, Tuple, Union
 from uuid import UUID
 from dotenv import load_dotenv
 from flask import request, g
+import httpx
 from supabase import Client, ClientOptions, create_client, PostgrestAPIError, AuthApiError
 
 load_dotenv()
@@ -458,3 +459,208 @@ def fetch_group_invitation(invitation_id):
         .execute()
     )
     return res.data[0] if res.data else None
+
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+
+NOTIFICATION_TYPE_TO_PREF: Dict[str, str] = {
+    "group_event_added": "notify_group_events",
+    "group_event_updated": "notify_group_events",
+    "group_event_deleted": "notify_group_events",
+    "friend_request_received": "notify_friend_requests",
+    "friend_request_accepted": "notify_friend_requests",
+    "group_invite_received": "notify_group_invites",
+    "event_invite_received": "notify_event_invites",
+    "event_invite_accepted": "notify_event_invites",
+    "event_invite_rejected": "notify_event_invites",
+}
+
+
+def send_expo_push_notifications(
+    messages: List[Dict[str, Any]],
+) -> Dict[str, int]:
+    """
+    Sends push notification messages to Expo's push notification service in batches of 100.
+    Automatically handles and cleans up expired / unregistered device tokens.
+    """
+    if not messages:
+        return {"sent": 0, "errors": 0}
+
+    headers = {
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip, deflate",
+        "Content-Type": "application/json",
+    }
+    expo_access_token = os.getenv("EXPO_ACCESS_TOKEN")
+    if expo_access_token:
+        headers["Authorization"] = f"Bearer {expo_access_token}"
+
+    total_sent = 0
+    total_errors = 0
+    tokens_to_remove = set()
+
+    chunk_size = 100
+    for i in range(0, len(messages), chunk_size):
+        chunk = messages[i : i + chunk_size]
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.post(EXPO_PUSH_URL, json=chunk, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+
+            tickets = data.get("data", [])
+            for idx, ticket in enumerate(tickets):
+                if ticket.get("status") == "ok":
+                    total_sent += 1
+                else:
+                    total_errors += 1
+                    error_code = ticket.get("details", {}).get("error")
+                    if error_code == "DeviceNotRegistered":
+                        if idx < len(chunk):
+                            tokens_to_remove.add(chunk[idx]["to"])
+                    logger.warning("Expo push ticket error: %s", ticket)
+        except Exception as e:
+            logger.warning("Failed to send Expo push notification batch: %s", e)
+            total_errors += len(chunk)
+
+    if tokens_to_remove:
+        try:
+            supabase.table("push_tokens").delete().in_("token", list(tokens_to_remove)).execute()
+            logger.info("Removed %d inactive device push token(s)", len(tokens_to_remove))
+        except Exception as e:
+            logger.warning("Failed to remove inactive push tokens: %s", e)
+
+    return {"sent": total_sent, "errors": total_errors}
+
+
+def dispatch_notification(
+    recipient_user_ids: Union[List[str], str],
+    notification_type: str,
+    message: str,
+    title: Optional[str] = "SmartCalendar",
+    actor_id: Optional[str] = None,
+    group_id: Optional[str] = None,
+    event_id: Optional[str] = None,
+    data: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Centralized notification dispatcher.
+    1. Records in-app notification rows in public.notifications.
+    2. Checks recipient notification_preferences (push_enabled and category toggle).
+    3. Fetches active device push tokens from public.push_tokens.
+    4. Dispatches push notifications to Expo Push API.
+
+    Returns a summary dict: {"in_app_count": int, "push_sent": int, "push_errors": int}
+    """
+    # 1. Normalize and sanitize recipients
+    if isinstance(recipient_user_ids, (str, UUID)):
+        raw_recipients = [str(recipient_user_ids)]
+    elif isinstance(recipient_user_ids, (list, tuple, set)):
+        raw_recipients = [str(uid) for uid in recipient_user_ids]
+    else:
+        raw_recipients = []
+
+    actor_str = str(actor_id) if actor_id and is_uuid(str(actor_id)) else None
+    sanitized_group_id = str(group_id) if group_id and is_uuid(str(group_id)) else None
+    sanitized_event_id = str(event_id) if event_id and is_uuid(str(event_id)) else None
+
+    # Filter out invalid UUIDs, duplicates, and self-notifications
+    valid_recipients = []
+    seen = set()
+    for uid in raw_recipients:
+        if uid and is_uuid(uid) and uid not in seen and uid != actor_str:
+            seen.add(uid)
+            valid_recipients.append(uid)
+
+    if not valid_recipients:
+        return {"in_app_count": 0, "push_sent": 0, "push_errors": 0}
+
+    # 2. Insert in-app notifications
+    in_app_rows = [
+        {
+            "user_id": uid,
+            "type": notification_type,
+            "actor_id": actor_str,
+            "group_id": sanitized_group_id,
+            "event_id": sanitized_event_id,
+            "message": message,
+            "data": data or {},
+            "is_read": False,
+        }
+        for uid in valid_recipients
+    ]
+
+    in_app_count = 0
+    try:
+        res = supabase.table("notifications").insert(in_app_rows).execute()
+        in_app_count = len(res.data) if res.data else len(in_app_rows)
+    except Exception as e:
+        logger.warning("Failed to insert in-app notifications for type '%s': %s", notification_type, e)
+
+    # 3. Check notification preferences for push delivery
+    eligible_for_push = set(valid_recipients)
+    try:
+        prefs_res = (
+            supabase.table("notification_preferences")
+            .select("*")
+            .in_("user_id", valid_recipients)
+            .execute()
+        )
+        pref_col = NOTIFICATION_TYPE_TO_PREF.get(notification_type)
+        for pref in (prefs_res.data or []):
+            uid = str(pref.get("user_id"))
+            # If master push is toggled off, skip
+            if pref.get("push_enabled") is False:
+                eligible_for_push.discard(uid)
+                continue
+            # If specific category is toggled off, skip
+            if pref_col and pref.get(pref_col) is False:
+                eligible_for_push.discard(uid)
+    except Exception as e:
+        logger.warning("Failed to check notification preferences: %s", e)
+
+    if not eligible_for_push:
+        return {"in_app_count": in_app_count, "push_sent": 0, "push_errors": 0}
+
+    # 4. Fetch device push tokens for eligible recipients
+    push_messages = []
+    try:
+        tokens_res = (
+            supabase.table("push_tokens")
+            .select("user_id, token")
+            .in_("user_id", list(eligible_for_push))
+            .execute()
+        )
+        for row in (tokens_res.data or []):
+            token = (row.get("token") or "").strip()
+            if not token:
+                continue
+            push_messages.append({
+                "to": token,
+                "sound": "default",
+                "title": title or "SmartCalendar",
+                "body": message,
+                "data": {
+                    **(data or {}),
+                    "type": notification_type,
+                    "actor_id": actor_str,
+                    "group_id": sanitized_group_id,
+                    "event_id": sanitized_event_id,
+                },
+            })
+    except Exception as e:
+        logger.warning("Failed to query push tokens: %s", e)
+
+    # 5. Send Expo push notifications
+    push_stats = {"sent": 0, "errors": 0}
+    if push_messages:
+        push_stats = send_expo_push_notifications(push_messages)
+
+    return {
+        "in_app_count": in_app_count,
+        "push_sent": push_stats.get("sent", 0),
+        "push_errors": push_stats.get("errors", 0),
+    }
+
+
+# Convenient alias
+send_notification = dispatch_notification
