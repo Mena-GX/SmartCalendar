@@ -261,3 +261,38 @@ def delete_event(event_id):
     except Exception as e:
         return handle_db_error(e)
     return "", 204
+
+
+@events.post('/<event_id>/invitations')
+@auth_required
+def invite_to_event(event_id):
+    """Invite a user or email to a specific event."""
+    return {"message": "Not yet Implemented"}, 501
+
+
+@events.get('/<event_id>/invitations')
+@auth_required
+def list_event_invitations(event_id):
+    """List all invitations sent for this event."""
+    return {"message": "Not yet Implemented"}, 501
+
+
+@events.get('/invitations')
+@auth_required
+def list_my_event_invitations():
+    """List pending event invitations received by the current user."""
+    return {"message": "Not yet Implemented"}, 501
+
+
+@events.put('/invitations/<invitation_id>')
+@auth_required
+def respond_to_event_invitation(invitation_id):
+    """Accept or decline an event invitation."""
+    return {"message": "Not yet Implemented"}, 501
+
+
+@events.delete('/<event_id>/invitations/<invitation_id>')
+@auth_required
+def cancel_event_invitation(event_id, invitation_id):
+    """Cancel a pending event invitation."""
+    return {"message": "Not yet Implemented"}, 501

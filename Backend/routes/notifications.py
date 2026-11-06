@@ -76,3 +76,14 @@ def get_preferences():
 def update_preferences():
     """Update push and email notification preferences."""
     return {"message": "Not yet Implemented"}, 501
+
+
+# ==============================================================================
+# Development / Testing
+# ==============================================================================
+
+@notifications.post('/test')
+@auth_required
+def send_test_notification():
+    """Send a test push and in-app notification to the current user."""
+    return {"message": "Not yet Implemented"}, 501

@@ -596,6 +596,20 @@ def invite_group_member(group_id):
     return {"invitation": invitation, "message": f"Invitation email sent to {email}"}, 201
 
 
+@groups.get("/<group_id>/invitations")
+@auth_required
+def list_group_invitations(group_id):
+    """List pending invitations for a specific group (admins only)."""
+    return {"message": "Not yet Implemented"}, 501
+
+
+@groups.delete("/<group_id>/invitations/<invitation_id>")
+@auth_required
+def cancel_group_invitation(group_id, invitation_id):
+    """Cancel or revoke a pending group invitation (admins only)."""
+    return {"message": "Not yet Implemented"}, 501
+
+
 @groups.get("/invitations")
 @auth_required
 def get_group_invitations():
