@@ -376,14 +376,14 @@ def edit_group(group_id):
 @groups.delete("/<group_id>")
 @auth_required
 def delete_group(group_id):
-    """Delete a group - creator/admin only."""
-    group, error = load_group(group_id)
+    """Delete a group for every member - admin only."""
+    _, error = load_group(group_id)
     if error:
         return error
 
-    is_creator = group.get("created_by") == g.current_user.id
-    if not (is_creator or is_group_admin(group_id, g.current_user.id)):
-        return {"error": f"you must be the creator or an admin of group {group_id} to delete it"}, 403
+    # created_by isn't enough: a creator who left or was demoted has no say
+    if not is_group_admin(group_id, g.current_user.id):
+        return not_admin(group_id, "delete it")
 
     try:
         supabase.table("groups").delete().eq("id", group_id).execute()
@@ -690,5 +690,19 @@ def remove_group_member(group_id, user_id):
         supabase.table("group_members").delete().eq("group_id", group_id).eq("user_id", user_id).execute()
     except Exception as e:
         return handle_db_error(e, "delete from group_members")
+
+    # nobody can reach an empty group, so its calendar and events go with it
+    try:
+        remaining = (
+            supabase.table("group_members")
+            .select("user_id")
+            .eq("group_id", group_id)
+            .limit(1)
+            .execute()
+        )
+        if not remaining.data:
+            supabase.table("groups").delete().eq("id", group_id).execute()
+    except Exception as e:
+        return handle_db_error(e, f"delete empty group {group_id}")
 
     return {"message": "Member removed from group successfully"}, 200

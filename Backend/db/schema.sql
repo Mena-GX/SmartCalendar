@@ -96,7 +96,7 @@ CREATE INDEX friendships_receiver_id_idx ON public.friendships (receiver_id);
 
 CREATE TABLE public.groups (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    created_by UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
     name TEXT NOT NULL,
     description TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()

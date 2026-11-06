@@ -177,6 +177,39 @@ def is_group_admin(group_id, user_id):
     return bool(membership and membership.get("role") == "admin")
 
 
+def hand_off_admin_groups(user_id):
+    """Before an account is deleted, keep every group it administers usable."""
+    admin_rows = (
+        supabase.table("group_members")
+        .select("group_id")
+        .eq("user_id", user_id)
+        .eq("role", "admin")
+        .execute()
+    )
+
+    for row in admin_rows.data or []:
+        group_id = row["group_id"]
+        members = (
+            supabase.table("group_members")
+            .select("user_id, role")
+            .eq("group_id", group_id)
+            .order("joined_at")
+            .execute()
+        )
+        others = [m for m in members.data or [] if m["user_id"] != user_id]
+
+        if not others:
+            supabase.table("groups").delete().eq("id", group_id).execute()
+        elif not any(m["role"] == "admin" for m in others):
+            (
+                supabase.table("group_members")
+                .update({"role": "admin"})
+                .eq("group_id", group_id)
+                .eq("user_id", others[0]["user_id"])
+                .execute()
+            )
+
+
 def fetch_group_calendar(group_id):
     """Fetches the group calendar row for a given group_id, or None."""
     if not is_uuid(group_id):

@@ -293,11 +293,11 @@ WITH CHECK (
     OR public.is_group_admin(id)
 );
 
-CREATE POLICY "Creator can delete group"
+CREATE POLICY "Admins can delete group"
 ON public.groups
 FOR DELETE
 TO authenticated
-USING (created_by = (SELECT auth.uid()));
+USING (public.is_group_admin(id));
 
 
 -- ------------------------------------------------------------------------------
