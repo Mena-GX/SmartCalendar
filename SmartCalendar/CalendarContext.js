@@ -461,7 +461,10 @@ const addGroup = (group) => {
         }
 
         if (inFlightCalendarsPromiseRef.current) {
-            return inFlightCalendarsPromiseRef.current;
+            if (!force) {
+                return inFlightCalendarsPromiseRef.current;
+            }
+            await inFlightCalendarsPromiseRef.current.catch(() => {});
         }
 
         const fetchPromise = (async () => {
@@ -980,8 +983,20 @@ const addGroup = (group) => {
             lastSyncedAt: created.last_synced_at || new Date().toISOString(),
         };
 
-        setCalendars((previous) => [...previous, newCal]);
-        setSelectedCalendarIds((previous) => [...previous, newCal.id]);
+        // Cache the newly created calendar with chosen color so mergeServerCalendars preserves it
+        calendarsRef.current = [
+            ...calendarsRef.current.filter(
+                (c) => String(c.id) !== String(newCal.id) && String(c.backendId) !== String(newCal.id)
+            ),
+            newCal,
+        ];
+        setCalendars(calendarsRef.current);
+        setSelectedCalendarIds((previous) =>
+            previous.includes(newCal.id) ? previous : [...previous, newCal.id]
+        );
+
+        // Fetch fresh list from backend (calls GET /calendars/)
+        await refreshCalendars({ force: true });
 
         return { ...data, calendar: newCal };
     };

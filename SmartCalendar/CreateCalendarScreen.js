@@ -2,7 +2,7 @@ import { StyleSheet, Text, View, Pressable, TextInput, ScrollView, Alert, Activi
 import React, { useState } from 'react';
 import { AntDesign } from '@expo/vector-icons';
 import { useCalendar } from './CalendarContext';
-import { importCalendarApi } from './api';
+import { useEvents } from './EventContext';
 
 const COLORS = [
    '#808080', // Gray
@@ -25,7 +25,8 @@ export default function CreateCalendarScreen({navigation, route}){
     const [icsUrl, setIcsUrl] = useState('');
     const [importing, setImporting] = useState(false);
 
-    const { addCalendar } = useCalendar();
+    const { addCalendar, importCalendar, refreshCalendars } = useCalendar();
+    const { refreshEvents } = useEvents();
 
     const handleCreateCalendar = async () => {
         const trimmedName = calendarName.trim();
@@ -109,18 +110,17 @@ export default function CreateCalendarScreen({navigation, route}){
         setImporting(true);
 
         try {
-            const importedName =
-                calendarName.trim() ||
-                decodeURIComponent(
-                    parsedUrl.pathname.split('/').filter(Boolean).pop() || ''
-                ).replace(/\.ics$/i, '') ||
-                'Imported Calendar';
+            const customName = calendarName.trim();
 
-            await importCalendarApi({
+            await importCalendar({
                 url: trimmedUrl,
-                name: importedName,
+                name: customName || undefined,
                 color: selectedColor,
             });
+
+            if (refreshEvents) {
+                await refreshEvents();
+            }
 
             Alert.alert(
                 'Calendar Imported',

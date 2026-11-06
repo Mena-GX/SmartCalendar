@@ -66,7 +66,7 @@ CREATE TABLE public.events (
 );
 
 CREATE INDEX events_calendar_id_start_time_idx ON public.events (calendar_id, start_time);
-CREATE UNIQUE INDEX events_calendar_external_id_idx ON public.events (calendar_id, external_id) WHERE external_id IS NOT NULL;
+ALTER TABLE public.events ADD CONSTRAINT events_calendar_external_id_key UNIQUE (calendar_id, external_id);
 CREATE INDEX events_privacy_level_idx ON public.events (privacy_level) WHERE privacy_level IS NOT NULL;
 CREATE INDEX events_category_idx ON public.events (category) WHERE category IS NOT NULL;
 

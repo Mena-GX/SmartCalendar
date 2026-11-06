@@ -1,6 +1,7 @@
 
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -86,6 +87,26 @@ export function EventProvider({ children }) {
     return () => {
       active = false;
     };
+  }, [userId]);
+
+  // Re-fetch all events from the backend (or local storage for guests)
+  const refreshEvents = useCallback(async () => {
+    if (!userId) {
+      try {
+        const savedEvents = await AsyncStorage.getItem(GUEST_EVENTS_KEY);
+        setEvents(readGuestEvents(savedEvents));
+      } catch (error) {
+        console.error('Failed to load guest events:', error);
+      }
+      return;
+    }
+
+    try {
+      const data = await apiFetch('/events/');
+      setEvents(data.events.map(fromApiEvent));
+    } catch (error) {
+      console.error('Failed to refresh events:', error.message);
+    }
   }, [userId]);
 
   // Save changes to guest events locally.
@@ -238,6 +259,7 @@ export function EventProvider({ children }) {
         updateEvent,
         deleteEvent,
         getEventsByDate,
+        refreshEvents,
       }}
     >
       {children}

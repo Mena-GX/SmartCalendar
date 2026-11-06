@@ -1,4 +1,5 @@
 from datetime import datetime, date, time, timezone
+from urllib.parse import unquote
 from uuid import UUID
 from flask import Blueprint, request, g
 import httpx
@@ -239,7 +240,14 @@ def import_calendar():
     except Exception as e:
         return {"error": f"Failed to parse iCal feed: {str(e)}"}, 400
 
-    calendar_name = (custom_name or "").strip() or detected_name or "Imported Calendar"
+    fallback_from_url = ""
+    try:
+        clean_path = feed_url.split("?")[0].rstrip("/").split("/")[-1]
+        fallback_from_url = unquote(clean_path).replace(".ics", "")
+    except Exception:
+        pass
+
+    calendar_name = (custom_name or "").strip() or detected_name or fallback_from_url or "Imported Calendar"
 
     # 2. Tag source based on provider URL
     source = "ics_feed"
@@ -277,6 +285,10 @@ def import_calendar():
                     on_conflict="calendar_id,external_id"
                 ).execute()
         except Exception as e:
+            try:
+                supabase.table("calendars").delete().eq("id", cal_id).execute()
+            except Exception:
+                pass
             return handle_db_error(e)
 
     return {

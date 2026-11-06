@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View, Pressable, ScrollView, Alert, TouchableOpacity, Modal, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import React, { useMemo, useState } from 'react';
 import { Calendar } from 'react-native-calendars';
 import { CalendarBody, CalendarContainer, CalendarHeader} from '@howljs/calendar-kit';
@@ -11,7 +12,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 export default function HomeScreen({ navigation, route }) {
     const insets = useSafeAreaInsets();
-    const { events, deleteEvent } = useEvents();
+    const { events, deleteEvent, refreshEvents } = useEvents();
     //month = calendar view
     //day = day view with timeline
     const [calendarView, setCalendarView] = useState('month');
@@ -28,7 +29,14 @@ export default function HomeScreen({ navigation, route }) {
 
     const [sidebarVisible, setSidebarVisible] = useState(false);
 
-    const { calendars, selectedCalendarIds, toggleCalendar, deleteCalendars } = useCalendar();
+    const { calendars, selectedCalendarIds, toggleCalendar, deleteCalendars, refreshCalendars } = useCalendar();
+
+    useFocusEffect(
+        React.useCallback(() => {
+            refreshCalendars?.();
+            refreshEvents?.();
+        }, [refreshCalendars, refreshEvents])
+    );
 
     const [editMode, setEditMode] = useState(false);
     const [calendarsToDelete, setCalendarsToDelete] = useState([]);
