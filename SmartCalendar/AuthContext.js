@@ -4,6 +4,7 @@ import React, {
   useEffect,
   useState,
 } from 'react';
+import { Linking } from 'react-native';
 
 import {
   apiFetch,
@@ -17,16 +18,67 @@ import {
 
 const AuthContext = createContext(null);
 
+function extractAuthTokens(url) {
+  if (!url) return null;
+  // Tokens could be in hash fragment (#) or query params (?)
+  const fragment = url.includes('#')
+    ? url.split('#')[1]
+    : (url.includes('?') ? url.split('?')[1] : null);
+  if (!fragment) return null;
+
+  const params = {};
+  fragment.split('&').forEach((part) => {
+    const [key, value] = part.split('=');
+    if (key && value) {
+      params[decodeURIComponent(key)] = decodeURIComponent(value);
+    }
+  });
+
+  if (params.access_token && params.refresh_token) {
+    return {
+      access_token: params.access_token,
+      refresh_token: params.refresh_token,
+    };
+  }
+  return null;
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [restoring, setRestoring] = useState(true);
 
-  // Restore a saved session on launch
+  const handleAuthUrl = async (url) => {
+    const tokens = extractAuthTokens(url);
+    if (!tokens) return false;
+
+    try {
+      await saveSession(tokens, null);
+      const data = await apiFetch('/auth/account');
+      if (data?.profile) {
+        setUser(data.profile);
+        return true;
+      }
+    } catch (error) {
+      console.log('Failed to log in via deep link:', error.message);
+      await clearSession();
+    }
+    return false;
+  };
+
+  // Restore a saved session on launch or handle incoming auth deep link
   useEffect(() => {
     setSessionExpiredHandler(() => setUser(null));
 
     const restore = async () => {
       try {
+        // 1. Check if launched from a deep link (e.g. invite email callback)
+        const initialUrl = await Linking.getInitialURL();
+        if (initialUrl) {
+          const handled = await handleAuthUrl(initialUrl);
+          if (handled) return;
+        }
+
+        // 2. Otherwise restore saved session from local storage
         const saved = await loadSession();
         if (!saved) return;
         const data = await apiFetch('/auth/account');
@@ -40,6 +92,17 @@ export function AuthProvider({ children }) {
     };
 
     restore();
+
+    // 3. Listen for deep links when the app is already running
+    const subscription = Linking.addEventListener('url', async (event) => {
+      if (event?.url) {
+        await handleAuthUrl(event.url);
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
   }, []);
 
   const signIn = async (email, password) => {

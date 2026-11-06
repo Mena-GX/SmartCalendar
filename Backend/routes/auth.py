@@ -1,4 +1,5 @@
 import logging
+import os
 
 from flask import Blueprint, request, g
 from helpers import supabase, auth_required, new_auth_client, handle_db_error, hand_off_admin_groups
@@ -230,3 +231,68 @@ def logout():
     except Exception as e:
         return handle_db_error(e)
     return "", 204
+
+@auth.post('/invite')
+@auth_required
+def invite_user():
+    """
+    Invite a new user to Smart Calendar by email.
+    Sends a Supabase invite email with a deep link redirecting to the app.
+    """
+    data = request.get_json(silent=True) or request.form
+    if not data:
+        return {"error": "Missing request body"}, 400
+
+    email = data.get("email")
+    if not email or "@" not in email:
+        return {"error": "A valid email address is required"}, 400
+
+    email = email.strip().lower()
+
+    # Check if a user with this email already exists
+    try:
+        existing = supabase.table("profiles").select("id, username").eq("email", email).limit(1).execute()
+        if existing.data:
+            return {"error": f"A user with email '{email}' already has an account", "user_id": existing.data[0]["id"]}, 409
+    except Exception as e:
+        return handle_db_error(e, "check existing profile email")
+
+    # Check for existing pending app invitation
+    try:
+        pending = supabase.table("app_invitations").select("id").eq("email", email).eq("status", "pending").limit(1).execute()
+        if pending.data:
+            return {"error": f"An invitation has already been sent to '{email}'"}, 409
+    except Exception as e:
+        return handle_db_error(e, "check pending app invitation")
+
+    # Insert app invitation record
+    try:
+        supabase.table("app_invitations").insert({
+            "inviter_id": g.current_user.id,
+            "email": email,
+            "status": "pending"
+        }).execute()
+    except Exception as e:
+        return handle_db_error(e, "insert app_invitation")
+
+    # Send Supabase invite email with custom metadata and redirect URL
+    redirect_target = os.getenv("EXPO_REDIRECT_URL", "smartcalendar://auth/callback")
+    inviter_name = None
+    if g.current_user.user_metadata:
+        inviter_name = g.current_user.user_metadata.get("name")
+
+    try:
+        supabase.auth.admin.invite_user_by_email(
+            email,
+            options={
+                "data": {
+                    "inviter_name": inviter_name or "A friend",
+                },
+                "redirect_to": redirect_target
+            }
+        )
+    except Exception as e:
+        logger.warning("Failed to dispatch Supabase invite email: %s", e)
+        return {"error": f"Failed to send invite email: {str(e)}"}, 500
+
+    return {"message": f"Invitation email sent to {email}"}, 201

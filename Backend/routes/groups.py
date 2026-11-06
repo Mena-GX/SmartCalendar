@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import logging
+import os
 
 from flask import Blueprint, request, g
 from helpers import (
@@ -422,7 +423,7 @@ def get_group_members(group_id):
 @groups.post("/<group_id>/invitations")
 @auth_required
 def invite_group_member(group_id):
-    """Invite an accepted friend to the group - admin only. They join once they accept."""
+    """Invite an accepted friend or send an email invite to the group - admin only."""
     group, error = load_group(group_id)
     if error:
         return error
@@ -435,48 +436,113 @@ def invite_group_member(group_id):
         return error
 
     user_id = data.get("user_id")
-    if not user_id:
-        return {"error": "user_id in request body is required"}, 400
-    if not is_uuid(user_id):
-        return invalid_uuid("user_id", user_id, "request body")
+    email = data.get("email")
+    if not user_id and not email:
+        return {"error": "user_id or email in request body is required"}, 400
 
     role = data.get("role", "member")
     if role not in ROLES:
         return {"error": f"role in request body must be 'admin' or 'member', got '{role}'"}, 400
 
-    try:
-        user_res = (
-            supabase.table("profiles")
-            .select("id, username, name")
-            .eq("id", user_id)
-            .limit(1)
-            .execute()
-        )
-    except Exception as e:
-        return handle_db_error(e, "select profile to invite")
-    if not user_res.data:
-        return {"error": f"user {user_id} not found"}, 404
+    # If email is provided, check if a registered user already has this email
+    if email:
+        email = email.strip().lower()
+        if "@" not in email:
+            return {"error": "Invalid email address format"}, 400
+        try:
+            profile_res = supabase.table("profiles").select("id").eq("email", email).limit(1).execute()
+            if profile_res.data:
+                user_id = profile_res.data[0]["id"]
+        except Exception as e:
+            return handle_db_error(e, "lookup profile by email")
 
-    if get_group_membership(group_id, user_id):
-        return {"error": f"user {user_id} is already a member of group {group_id}"}, 409
+    # Flow A: Inviting an existing user
+    if user_id:
+        if not is_uuid(user_id):
+            return invalid_uuid("user_id", user_id, "request body")
 
-    if not are_friends(g.current_user.id, user_id):
-        return {"error": f"user_id in request body must be an accepted friend of yours to invite them to group {group_id}, got user {user_id}"}, 403
+        try:
+            user_res = (
+                supabase.table("profiles")
+                .select("id, username, name")
+                .eq("id", user_id)
+                .limit(1)
+                .execute()
+            )
+        except Exception as e:
+            return handle_db_error(e, "select profile to invite")
+        if not user_res.data:
+            return {"error": f"user {user_id} not found"}, 404
 
+        if get_group_membership(group_id, user_id):
+            return {"error": f"user {user_id} is already a member of group {group_id}"}, 409
+
+        if not are_friends(g.current_user.id, user_id):
+            return {"error": f"user_id in request body must be an accepted friend of yours to invite them to group {group_id}, got user {user_id}"}, 403
+
+        try:
+            pending = (
+                supabase.table("group_invitations")
+                .select("id")
+                .eq("group_id", group_id)
+                .eq("invited_user_id", user_id)
+                .eq("status", "pending")
+                .limit(1)
+                .execute()
+            )
+        except Exception as e:
+            return handle_db_error(e, "select pending group_invitations")
+        if pending.data:
+            return {"error": f"user {user_id} already has a pending invitation to group {group_id}"}, 409
+
+        try:
+            insert_res = (
+                supabase.table("group_invitations")
+                .insert({
+                    "group_id": group_id,
+                    "invited_by": g.current_user.id,
+                    "invited_user_id": user_id,
+                    "role": role,
+                })
+                .execute()
+            )
+        except Exception as e:
+            return handle_db_error(e, "insert into group_invitations")
+
+        if not insert_res.data:
+            return {"error": "failed to insert into group_invitations: the database returned no row"}, 500
+        invitation = insert_res.data[0]
+
+        # In-app notification for existing registered user
+        try:
+            supabase.table("notifications").insert({
+                "user_id": user_id,
+                "type": "group_invite_received",
+                "actor_id": g.current_user.id,
+                "group_id": group_id,
+                "message": f"You've been invited to join {group['name']}",
+                "data": {"invitation_id": invitation["id"]},
+            }).execute()
+        except Exception as e:
+            logger.warning("Failed to create invite notification for %s: %s", invitation["id"], e)
+
+        return {"invitation": invitation, "message": "Invitation sent successfully"}, 201
+
+    # Flow B: Inviting a non-registered user by email
     try:
         pending = (
             supabase.table("group_invitations")
             .select("id")
             .eq("group_id", group_id)
-            .eq("invited_user_id", user_id)
+            .eq("invited_email", email)
             .eq("status", "pending")
             .limit(1)
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e, "select pending group_invitations")
+        return handle_db_error(e, "select pending group_invitations by email")
     if pending.data:
-        return {"error": f"user {user_id} already has a pending invitation to group {group_id}"}, 409
+        return {"error": f"Email '{email}' already has a pending invitation to group {group_id}"}, 409
 
     try:
         insert_res = (
@@ -484,32 +550,50 @@ def invite_group_member(group_id):
             .insert({
                 "group_id": group_id,
                 "invited_by": g.current_user.id,
-                "invited_user_id": user_id,
+                "invited_email": email,
                 "role": role,
             })
             .execute()
         )
     except Exception as e:
-        return handle_db_error(e, "insert into group_invitations")
+        return handle_db_error(e, "insert into group_invitations by email")
 
     if not insert_res.data:
         return {"error": "failed to insert into group_invitations: the database returned no row"}, 500
     invitation = insert_res.data[0]
 
-    # the invite is the source of truth, so a missed notification doesn't fail it
+    # Track in app_invitations for onboarding
     try:
-        supabase.table("notifications").insert({
-            "user_id": user_id,
-            "type": "group_invite_received",
-            "actor_id": g.current_user.id,
+        supabase.table("app_invitations").insert({
+            "inviter_id": g.current_user.id,
+            "email": email,
             "group_id": group_id,
-            "message": f"You've been invited to join {group['name']}",
-            "data": {"invitation_id": invitation["id"]},
+            "status": "pending",
         }).execute()
     except Exception as e:
-        logger.warning("Failed to create invite notification for %s: %s", invitation["id"], e)
+        logger.warning("Failed to insert app_invitation for %s: %s", email, e)
 
-    return {"invitation": invitation, "message": "Invitation sent successfully"}, 201
+    # Send Supabase invite email with deep link redirect
+    redirect_target = os.getenv("EXPO_REDIRECT_URL", "smartcalendar://auth/callback")
+    inviter_name = None
+    if g.current_user.user_metadata:
+        inviter_name = g.current_user.user_metadata.get("name")
+
+    try:
+        supabase.auth.admin.invite_user_by_email(
+            email,
+            options={
+                "data": {
+                    "inviter_name": inviter_name or "A friend",
+                    "group_name": group["name"],
+                },
+                "redirect_to": redirect_target
+            }
+        )
+    except Exception as e:
+        logger.warning("Failed to send Supabase invite email to %s: %s", email, e)
+
+    return {"invitation": invitation, "message": f"Invitation email sent to {email}"}, 201
 
 
 @groups.get("/invitations")
