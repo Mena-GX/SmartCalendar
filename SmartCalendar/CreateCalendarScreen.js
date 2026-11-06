@@ -58,32 +58,48 @@ export default function CreateCalendarScreen({navigation, route}){
         if(!trimmedUrl) {
             Alert.alert(
                 'Missing Calendar URL',
-                'Please enter your external calendar ICS URL.'
+                'Please enter your external calendar URL.'
+            );
+            return;
+        }
+
+        const lowerUrl = trimmedUrl.toLowerCase();
+        const hasValidProtocol =
+            lowerUrl.startsWith('https://') ||
+            lowerUrl.startsWith('http://') ||
+            lowerUrl.startsWith('webcal://');
+
+        if (!hasValidProtocol) {
+            Alert.alert(
+                'Invalid Calendar URL',
+                'Please enter a valid calendar URL starting with https://, http://, or webcal://'
             );
             return;
         }
 
         let parsedUrl;
-
         try {
-            parsedUrl = new URL(trimmedUrl);
+            // Normalize webcal:// to https:// so URL parser handles hostname and pathname consistently across JS engines
+            const urlToParse = lowerUrl.startsWith('webcal://')
+                ? 'https://' + trimmedUrl.slice(9)
+                : trimmedUrl;
+            parsedUrl = new URL(urlToParse);
         } catch {
             Alert.alert(
-                'Invalid Calendar URL.',
-                'Please enter a valid HTTPS calendar URL.'
+                'Invalid Calendar URL',
+                'Please enter a valid calendar URL.'
             );
             return;
         }
 
         if(
-            parsedUrl.protocol !== 'https:' ||
             !parsedUrl.hostname ||
             parsedUrl.username ||
             parsedUrl.password
         ) {
             Alert.alert(
                 'Invalid Calendar URL',
-                'Please enter a valid HTTPS calendar URL.',
+                'Please enter a valid calendar URL without credentials.',
             );
             return;
         }
@@ -231,17 +247,17 @@ export default function CreateCalendarScreen({navigation, route}){
                     {showImport && (
                         <View style={styles.importPanel}>
                             <Text style={styles.importDescription}>
-                                Paste your calendar's ICS URL
+                                Paste your calendar's ICS or Webcal URL
                                 to import its events into SmartCalendar
                             </Text>
 
                             <Text style={styles.label}>
-                                ICS Calendar URL *
+                                Calendar URL (HTTPS or Webcal) *
                             </Text>
 
                             <TextInput
                                 style={styles.input}
-                                placeholder='https://example.com/calendar.ics'
+                                placeholder='https:// or webcal://...'
                                 placeholderTextColor="#9ca3af"
                                 value={icsUrl}
                                 onChangeText={setIcsUrl}
