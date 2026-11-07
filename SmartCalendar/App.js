@@ -24,6 +24,7 @@ import GroupCalendarScreen from './GroupCalendarScreen';
 import EditProfileScreen from './EditProfileScreen';
 import AddFriendsScreen from './AddFriendsScreen';
 import FriendsListScreen from './FriendsListScreen';
+import NotificationsSettingsScreen from './NotificationsSettingsScreen';
 
 
 
@@ -123,6 +124,11 @@ function RootScreens() {
                 <Stack.Screen
                   name="FriendsListScreen"
                   component={FriendsListScreen}
+                />
+
+                <Stack.Screen
+                  name="NotificationSettingsScreen"
+                  component={NotificationsSettingsScreen}
                 />
 
               </Stack.Navigator>

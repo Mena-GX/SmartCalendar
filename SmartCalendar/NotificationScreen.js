@@ -222,9 +222,7 @@ export default function NotificationScreen({ navigation }){
                 </Text>
 
                 <Pressable
-                    onPress={() => {
-                        //open sidebar
-                    }}
+                    onPress={() => navigation.navigate('NotificationSettingsScreen')}
                 >
 
                     <Ionicons
