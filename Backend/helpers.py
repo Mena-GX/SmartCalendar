@@ -660,7 +660,3 @@ def dispatch_notification(
         "push_sent": push_stats.get("sent", 0),
         "push_errors": push_stats.get("errors", 0),
     }
-
-
-# Convenient alias
-send_notification = dispatch_notification
