@@ -370,4 +370,111 @@ export async function getAvatarApi(userId = 'me') {
   return await apiFetch(`/users/${userId}/avatar`);
 }
 
+export function formatRelativeTime(dateString) {
+  if (!dateString) return '';
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffMs = now - date;
+  const diffSec = Math.floor(diffMs / 1000);
+  const diffMin = Math.floor(diffSec / 60);
+  const diffHr = Math.floor(diffMin / 60);
+  const diffDays = Math.floor(diffHr / 24);
+
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin} minute${diffMin === 1 ? '' : 's'} ago`;
+  if (diffHr < 24) return `${diffHr} hour${diffHr === 1 ? '' : 's'} ago`;
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) return `${diffDays} days ago`;
+  return date.toLocaleDateString();
+}
+
+export function formatNotificationTitle(type, data) {
+  if (data?.title) return data.title;
+  switch (type) {
+    case 'group_event_added':
+      return 'Group Event Added';
+    case 'group_event_updated':
+      return 'Group Event Updated';
+    case 'group_event_deleted':
+      return 'Group Event Deleted';
+    case 'friend_request_received':
+      return 'Friend Request';
+    case 'friend_request_accepted':
+      return 'Friend Request Accepted';
+    case 'group_invite_received':
+      return 'Group Invitation';
+    case 'event_invite_received':
+      return 'Event Invitation';
+    case 'event_invite_accepted':
+      return 'Event Invite Accepted';
+    case 'event_invite_rejected':
+      return 'Event Invite Declined';
+    default:
+      return 'Notification';
+  }
+}
+
+export function fromApiNotification(row) {
+  return {
+    id: row.id,
+    title: formatNotificationTitle(row.type, row.data),
+    message: row.message || '',
+    time: formatRelativeTime(row.created_at),
+    isRead: row.is_read ?? false,
+    type: row.type,
+    data: row.data || {},
+    createdAt: row.created_at,
+  };
+}
+
+export async function fetchNotificationsApi() {
+  const data = await apiFetch('/notifications/');
+  return (data.notifications || []).map(fromApiNotification);
+}
+
+export async function getUnreadNotificationsCountApi() {
+  const data = await apiFetch('/notifications/unread-count');
+  return data.unread_count ?? 0;
+}
+
+export async function markNotificationReadApi(notificationId) {
+  return await apiFetch(`/notifications/${notificationId}/read`, {
+    method: 'PUT',
+  });
+}
+
+export async function markAllNotificationsReadApi() {
+  return await apiFetch('/notifications/read-all', {
+    method: 'POST',
+  });
+}
+
+export async function deleteNotificationApi(notificationId) {
+  return await apiFetch(`/notifications/${notificationId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function registerPushTokenApi(token, devicePlatform = 'ios') {
+  return await apiFetch('/notifications/push-token', {
+    method: 'POST',
+    body: { token, device_platform: devicePlatform },
+  });
+}
+
+export async function removePushTokenApi(token) {
+  return await apiFetch('/notifications/push-token', {
+    method: 'DELETE',
+    body: token ? { token } : undefined,
+  });
+}
+
+export async function sendTestNotificationApi(payload = {}) {
+  return await apiFetch('/notifications/test', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+
 

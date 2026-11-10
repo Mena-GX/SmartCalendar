@@ -15,6 +15,10 @@ import {
   uploadAvatarApi,
   deleteAvatarApi,
 } from './api';
+import {
+  registerForPushNotifications,
+  unregisterPushNotification,
+} from './NotificationService';
 
 const AuthContext = createContext(null);
 
@@ -105,6 +109,13 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
+  // Register push token whenever a user logs in or restores an authenticated session
+  useEffect(() => {
+    if (user?.id) {
+      registerForPushNotifications();
+    }
+  }, [user?.id]);
+
   const signIn = async (email, password) => {
     const data = await apiFetch('/auth/login', {
       method: 'POST',
@@ -129,6 +140,7 @@ export function AuthProvider({ children }) {
   };
 
   const signOut = async () => {
+    await unregisterPushNotification();
     try {
       await apiFetch('/auth/logout', { method: 'POST' });
     } catch (error) {

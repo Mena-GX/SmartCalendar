@@ -1,11 +1,19 @@
 import { StyleSheet, Text, View, Pressable, FlatList, Alert, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import React, { useState, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import {
+    fetchNotificationsApi,
+    markNotificationReadApi,
+    markAllNotificationsReadApi,
+    deleteNotificationApi,
+} from './api';
 
 export default function NotificationScreen({ navigation }){
 
-    //will initially be null, these are for testing purposes ONLY
+    //will initially be null, these are for testing purposes ONLY (commented out)
+    /*
     const [notifications, setNotifications] = useState([
         {
             id: 1,
@@ -29,19 +37,41 @@ export default function NotificationScreen({ navigation }){
             isRead: false,
         },
     ]);
+    */
+    const [notifications, setNotifications] = useState([]);
 
     const [editMode, setEditMode] = useState(false);
     const [selectedNotifications, setSelectedNotifications] = useState([]);
 
+    const loadNotifications = useCallback(async () => {
+        try {
+            const data = await fetchNotificationsApi();
+            setNotifications(data || []);
+        } catch (error) {
+            // In guest mode or offline, keep current notifications list
+        }
+    }, []);
+
+    useFocusEffect(
+        useCallback(() => {
+            loadNotifications();
+        }, [loadNotifications])
+    );
+
     //delete one notification
-    const deleteNotifications = (id) => {
+    const deleteNotifications = async (id) => {
         setNotifications(previous =>
             previous.filter(item => item.id !== id)
         );
+        try {
+            await deleteNotificationApi(id);
+        } catch (error) {
+            console.error('Failed to delete notification:', error.message);
+        }
     };
 
     //mark one notification as read
-    const markAsRead = (id) => {
+    const markAsRead = async (id) => {
         setNotifications(previous =>
             previous.map(item =>
                 item.id === id
@@ -49,16 +79,26 @@ export default function NotificationScreen({ navigation }){
                     : item
             )
         );
+        try {
+            await markNotificationReadApi(id);
+        } catch (error) {
+            console.error('Failed to mark notification as read:', error.message);
+        }
     };
 
     //mark all notifications as read
-    const markAllAsRead = () => {
+    const markAllAsRead = async () => {
         setNotifications(previous =>
             previous.map(item => ({
                 ...item,
                 isRead: true,
             }))
         );
+        try {
+            await markAllNotificationsReadApi();
+        } catch (error) {
+            console.error('Failed to mark all as read:', error.message);
+        }
     };
 
     const toggleSelection = (id) => {
@@ -100,15 +140,23 @@ export default function NotificationScreen({ navigation }){
                 {
                     text: 'Delete',
                     style: 'destructive',
-                    onPress: () => {
+                    onPress: async () => {
+                        const idsToDelete = [...selectedNotifications];
                         setNotifications(previous =>
                             previous.filter(
-                                item => !selectedNotifications.includes(item.id)
+                                item => !idsToDelete.includes(item.id)
                             )
                         );
 
                         setSelectedNotifications([]);
                         setEditMode(false);
+                        for (const id of idsToDelete) {
+                            try {
+                                await deleteNotificationApi(id);
+                            } catch (e) {
+                                console.error('Failed to delete notification:', e.message);
+                            }
+                        }
                     },
                 },
             ]
