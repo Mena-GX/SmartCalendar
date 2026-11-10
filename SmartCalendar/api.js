@@ -33,13 +33,6 @@ export async function loadSession() {
   const user = await SecureStore.getItemAsync(USER_KEY);
   if (!access_token || !refresh_token) return null;
 
-  // Discard abnormally oversized tokens (>4KB) from legacy user_metadata
-  if (access_token.length > 4096) {
-    console.warn('Cached access token is oversized (>4KB). Clearing session.');
-    await clearSession();
-    return null;
-  }
-
   session = { access_token, refresh_token };
   return { session, user: user ? JSON.parse(user) : null };
 }
@@ -95,18 +88,14 @@ export async function apiFetch(path, options = {}) {
 
   let response = await request(path, options);
 
-  // Access tokens expire hourly, or might be 431 if legacy oversized token
-  if ((response.status === 401 || response.status === 431) && options.auth !== false && session) {
-    if (response.status === 401 && await refreshSession()) {
+  // Access tokens expire hourly, so retry once with a refreshed one
+  if (response.status === 401 && options.auth !== false && session) {
+    if (await refreshSession()) {
       response = await request(path, options);
     } else {
       await clearSession();
       onSessionExpired();
-      throw new Error(
-        response.status === 431
-          ? 'Your saved session is invalid (request header too large). Please log in again.'
-          : 'Your session has expired. Please log in again.'
-      );
+      throw new Error('Your session has expired. Please log in again.');
     }
   }
 

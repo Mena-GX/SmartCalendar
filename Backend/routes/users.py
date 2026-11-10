@@ -170,9 +170,8 @@ def upload_avatar(user_id=None):
     except Exception as e:
         return handle_db_error(e, "update profile avatar")
 
-    # Note: Do NOT store the base64 avatar in user_metadata, as Supabase Auth encodes
-    # user_metadata directly into JWT claims, which will cause HTTP 431 (Header line too long).
-    # The avatar is stored purely in the database (public.profiles.avatar_url).
+    # Avatars are stored in public.profiles.avatar_url rather than user_metadata
+    # to keep JWT auth tokens lightweight.
 
     updated_profile = res.data[0] if res.data else {"id": current_id, "avatar_url": avatar_data_uri}
     return {
