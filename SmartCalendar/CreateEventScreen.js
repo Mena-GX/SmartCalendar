@@ -147,6 +147,214 @@ export default function CreateEventScreen({ navigation, route }) {
   const [showEndPicker, setShowEndPicker] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
+
+  // Google Calendar-style recurrence (frontend preview only)
+  const [showRepeatModal, setShowRepeatModal] = useState(false);
+  const [repeatMode, setRepeatMode] = useState('none');
+
+  // Custom recurrence settings
+  const [repeatInterval, setRepeatInterval] = useState('1');
+  const [repeatUnit, setRepeatUnit] = useState('week');
+  const [repeatDays, setRepeatDays] = useState([]);
+  const [monthlyRepeatMode, setMonthlyRepeatMode] = useState('date');
+
+  // Recurrence ending
+  const [repeatEnds, setRepeatEnds] = useState('never');
+  const [repeatEndDate, setRepeatEndDate] = useState('');
+  const [repeatCount, setRepeatCount] = useState('10');
+
+    // Remember repeat settings when the popup opens
+  const repeatSnapshot = useRef(null);
+
+  const openRepeatModal = () => {
+    repeatSnapshot.current = {
+      repeatMode,
+      repeatInterval,
+      repeatUnit,
+      repeatDays: [...repeatDays],
+      monthlyRepeatMode,
+      repeatEnds,
+      repeatEndDate,
+      repeatCount,
+    };
+
+    setShowRepeatModal(true);
+  };
+
+  const cancelRepeatModal = () => {
+    const previous = repeatSnapshot.current;
+
+    if (previous) {
+      setRepeatMode(previous.repeatMode);
+      setRepeatInterval(previous.repeatInterval);
+      setRepeatUnit(previous.repeatUnit);
+      setRepeatDays(previous.repeatDays);
+      setMonthlyRepeatMode(previous.monthlyRepeatMode);
+      setRepeatEnds(previous.repeatEnds);
+      setRepeatEndDate(previous.repeatEndDate);
+      setRepeatCount(previous.repeatCount);
+    }
+
+    repeatSnapshot.current = null;
+    setShowRepeatModal(false);
+  };
+
+  const repeatWeekdays = [
+    { label: 'S', day: 0 },
+    { label: 'M', day: 1 },
+    { label: 'T', day: 2 },
+    { label: 'W', day: 3 },
+    { label: 'T', day: 4 },
+    { label: 'F', day: 5 },
+    { label: 'S', day: 6 },
+  ];
+
+  const eventStartDate = new Date(`${date}T12:00:00`);
+  const eventWeekday = eventStartDate.getDay();
+
+  const weekdayName = eventStartDate.toLocaleDateString('en-US', {
+    weekday: 'long',
+  });
+
+  const monthlyDate = eventStartDate.getDate();
+
+  const ordinal = (number) => {
+    const suffix =
+      number % 100 >= 11 && number % 100 <= 13
+        ? 'th'
+        : number % 10 === 1
+          ? 'st'
+          : number % 10 === 2
+            ? 'nd'
+            : number % 10 === 3
+              ? 'rd'
+              : 'th';
+
+    return `${number}${suffix}`;
+  };
+
+  const monthlyWeekNumber = Math.ceil(monthlyDate / 7);
+  const monthlyPattern =
+    monthlyDate + 7 > new Date(
+      eventStartDate.getFullYear(),
+      eventStartDate.getMonth() + 1,
+      0
+    ).getDate()
+      ? `last ${weekdayName}`
+      : `${ordinal(monthlyWeekNumber)} ${weekdayName}`;
+
+  const repeatOptions = [
+    { value: 'none', label: 'Does not repeat' },
+    { value: 'daily', label: 'Daily' },
+    { value: 'weekly', label: `Weekly on ${weekdayName}` },
+    { value: 'weekdays', label: 'Every weekday (Monday to Friday)' },
+    { value: 'monthly', label: `Monthly on day ${monthlyDate}` },
+    { value: 'yearly', label: 'Annually' },
+    { value: 'custom', label: 'Custom...' },
+  ];
+   
+  // Make a readable summary of custom recurrence
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  const customDays = [...repeatDays]
+    .sort((a, b) => a - b)
+    .map((day) => dayNames[day])
+    .join(', ');
+
+  const intervalNumber = Number(repeatInterval);
+
+  const repeatFrequencyLabel =
+    `Every ${repeatInterval} ${repeatUnit}${intervalNumber === 1 ? '' : 's'}`;
+
+  let customRepeatLabel = repeatFrequencyLabel;
+
+  if (repeatUnit === 'week' && customDays) {
+    customRepeatLabel += ` on ${customDays}`;
+  }
+
+  if (repeatUnit === 'month') {
+    customRepeatLabel += monthlyRepeatMode === 'date'
+      ? ` on day ${monthlyDate}`
+      : ` on the ${monthlyPattern}`;
+  }
+
+  if (repeatEnds === 'on' && repeatEndDate) {
+    customRepeatLabel += ` · Until ${repeatEndDate}`;
+  } else if (repeatEnds === 'after' && repeatCount) {
+    customRepeatLabel += ` · ${repeatCount} times`;
+  }
+
+  const repeatLabel =
+    repeatMode === 'custom'
+      ? customRepeatLabel
+      : repeatOptions.find((option) => option.value === repeatMode)?.label
+        || 'Does not repeat';
+
+
+  const toggleRepeatDay = (day) => {
+    setRepeatDays((previous) =>
+      previous.includes(day)
+        ? previous.filter((item) => item !== day)
+        : [...previous, day]
+    );
+  };
+
+  const selectRepeatOption = (value) => {
+    setRepeatMode(value);
+
+    if (value === 'custom' && repeatDays.length === 0) {
+      setRepeatDays([eventWeekday]);
+    }
+
+    // Keep popup open until Done is pressed
+  };
+
+  const saveRepeatPreview = () => {
+    if (repeatMode !== 'custom') {
+      setShowRepeatModal(false);
+      return;
+    }
+
+    const interval = Number(repeatInterval);
+    const count = Number(repeatCount);
+
+    if (!Number.isInteger(interval) || interval < 1) {
+      Alert.alert('Invalid Interval', 'Enter a positive whole number.');
+      return;
+    }
+
+    if (repeatUnit === 'week' && repeatDays.length === 0) {
+      Alert.alert('Select a Day', 'Choose at least one weekday.');
+      return;
+    }
+
+    if (repeatEnds === 'after' &&
+        (!Number.isInteger(count) || count < 1)) {
+      Alert.alert('Invalid Count', 'Enter a positive number of occurrences.');
+      return;
+    }
+
+    if (repeatEnds === 'on') {
+      const end = new Date(`${repeatEndDate}T12:00:00`);
+
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(repeatEndDate) ||
+        !Number.isFinite(end.getTime()) ||
+        end.toISOString().slice(0, 10) !== repeatEndDate ||
+        repeatEndDate < date
+      ) {
+        Alert.alert(
+          'Invalid End Date',
+          'Enter a valid date (YYYY-MM-DD) on or after the event date.'
+        );
+        return;
+      }
+    }
+
+    setShowRepeatModal(false);
+  };
+
+
   // Friends invitation popup (frontend only)
   const [showFriendsPopup, setShowFriendsPopup] = useState(false);
   const [friendSearch, setFriendSearch] = useState('');
@@ -303,7 +511,8 @@ const [selectedFriends, setSelectedFriends] = useState(
     date !== initialValues.date ||
     formatTime24(startTime) !== initialValues.startTime ||
     formatTime24(endTime) !== initialValues.endTime ||
-    selectedCalendar !== initialValues.calendarId;
+    selectedCalendar !== initialValues.calendarId ||
+    repeatMode !== 'none';
 
   // Back button with unsaved changes warning
   const handleBack = () => {
@@ -364,7 +573,7 @@ const [selectedFriends, setSelectedFriends] = useState(
   };
 
   // Save new or edited event
-  const handleSave = async () => {
+  const saveSingleEvent = async () => {
     if (!isSaveEnabled) return;
 
     if (getMinutes(endTime) <= getMinutes(startTime)) {
@@ -446,6 +655,28 @@ const [selectedFriends, setSelectedFriends] = useState(
       setIsSaving(false);
     }
   };
+
+
+  // Explain the frontend-only recurrence preview before saving
+  const handleSave = () => {
+    if (repeatMode !== 'none') {
+      Alert.alert(
+        'Recurring Events Preview',
+        'Your repeat settings are a frontend preview. Only this one event will be saved. Future occurrences will not be created yet.',
+        [
+          { text: 'Keep Editing', style: 'cancel' },
+          {
+            text: 'Save Single Event',
+            onPress: saveSingleEvent,
+          },
+        ]
+      );
+      return;
+    }
+
+    saveSingleEvent();
+  };
+
 
   // Missing event in Edit mode
   if (isEditMode && !existingEvent) {
@@ -665,6 +896,45 @@ const [selectedFriends, setSelectedFriends] = useState(
           </View>
         )}
 
+
+        {/* Repeat Event */}
+        <Text style={styles.label}>Repeat</Text>
+
+        <Pressable
+          style={styles.selectorButton}
+          onPress={() => {
+            Keyboard.dismiss();
+            openRepeatModal();
+          }}
+        >
+          <View style={styles.calendarOptionRow}>
+            <Ionicons
+              name="repeat-outline"
+              size={22}
+              color="#555"
+            />
+
+            <Text
+              style={[styles.selectorText, { flex: 1, flexWrap: 'wrap' }]}
+            >
+              {repeatLabel}
+            </Text>
+          </View>
+
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color="#555"
+          />
+        </Pressable>
+
+        {repeatMode !== 'none' && (
+          <Text style={styles.repeatPreviewHint}>
+            Recurrence preview only — future events are not saved yet.
+          </Text>
+        )}
+
+
         {/* Calendar Selection */}
         <Text style={styles.label}>
           Calendar
@@ -867,6 +1137,248 @@ const [selectedFriends, setSelectedFriends] = useState(
           </Text>
         </Pressable>
       </ScrollView>
+
+      
+      {/* Recurring Event Settings */}
+      <Modal
+        visible={showRepeatModal}
+        animationType="slide"
+        onRequestClose={cancelRepeatModal}
+      >
+        <View style={styles.repeatModalContainer}>
+
+          {/* Header */}
+          <View style={styles.repeatModalHeader}>
+            <Pressable onPress={cancelRepeatModal}>
+              <Ionicons name="close" size={26} color="#333" />
+            </Pressable>
+
+            <Text style={styles.repeatModalTitle}>
+              Repeat
+            </Text>
+
+            <Pressable onPress={saveRepeatPreview}>
+              <Text style={styles.repeatDoneText}>Done</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.repeatModalContent}
+            keyboardShouldPersistTaps="handled"
+          >
+
+            {/* Standard repeat options */}
+            {repeatOptions.map((option) => (
+              <Pressable
+                key={option.value}
+                style={styles.repeatOptionRow}
+                onPress={() => selectRepeatOption(option.value)}
+              >
+                <Text style={styles.repeatOptionText}>
+                  {option.label}
+                </Text>
+
+                {repeatMode === option.value && (
+                  <Ionicons
+                    name="checkmark"
+                    size={23}
+                    color="#3c74cf"
+                  />
+                )}
+              </Pressable>
+            ))}
+
+            {/* Custom recurrence */}
+            {repeatMode === 'custom' && (
+              <View style={styles.customRepeatSection}>
+
+                <Text style={styles.repeatSectionTitle}>
+                  Repeat every
+                </Text>
+
+                <View style={styles.repeatIntervalRow}>
+                  <TextInput
+                    style={styles.repeatNumberInput}
+                    value={repeatInterval}
+                    onChangeText={setRepeatInterval}
+                    keyboardType="number-pad"
+                    maxLength={3}
+                  />
+
+                  {[
+                    { value: 'day', label: 'Day' },
+                    { value: 'week', label: 'Week' },
+                    { value: 'month', label: 'Month' },
+                    { value: 'year', label: 'Year' },
+                  ].map((unit) => (
+                    <Pressable
+                      key={unit.value}
+                      style={[
+                        styles.repeatUnitButton,
+                        repeatUnit === unit.value &&
+                          styles.repeatUnitSelected,
+                      ]}
+                      onPress={() => setRepeatUnit(unit.value)}
+                    >
+                      <Text
+                        style={[
+                          styles.repeatUnitText,
+                          repeatUnit === unit.value &&
+                            styles.repeatUnitTextSelected,
+                        ]}
+                      >
+                        {unit.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                {/* Weekly day selection */}
+                {repeatUnit === 'week' && (
+                  <>
+                    <Text style={styles.repeatSectionTitle}>
+                      Repeat on
+                    </Text>
+
+                    <View style={styles.repeatDaysRow}>
+                      {repeatWeekdays.map((item) => {
+                        const selected = repeatDays.includes(item.day);
+
+                        return (
+                          <Pressable
+                            key={item.day}
+                            onPress={() => toggleRepeatDay(item.day)}
+                            style={[
+                              styles.repeatDayButton,
+                              selected && styles.repeatDaySelected,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.repeatDayText,
+                                selected && styles.repeatDayTextSelected,
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </>
+                )}
+
+                {/* Monthly recurrence */}
+                {repeatUnit === 'month' && (
+                  <>
+                    <Text style={styles.repeatSectionTitle}>
+                      Repeat by
+                    </Text>
+
+                    {[
+                      {
+                        value: 'date',
+                        label: `Day ${monthlyDate} of the month`,
+                      },
+                      {
+                        value: 'weekday',
+                        label: `The ${monthlyPattern} of the month`,
+                      },
+                    ].map((option) => (
+                      <Pressable
+                        key={option.value}
+                        style={styles.repeatOptionRow}
+                        onPress={() =>
+                          setMonthlyRepeatMode(option.value)
+                        }
+                      >
+                        <Text style={styles.repeatOptionText}>
+                          {option.label}
+                        </Text>
+
+                        <Ionicons
+                          name={
+                            monthlyRepeatMode === option.value
+                              ? 'radio-button-on'
+                              : 'radio-button-off'
+                          }
+                          size={22}
+                          color="#3c74cf"
+                        />
+                      </Pressable>
+                    ))}
+                  </>
+                )}
+
+                {/* End recurrence */}
+                <Text style={styles.repeatSectionTitle}>
+                  Ends
+                </Text>
+
+                {[
+                  { value: 'never', label: 'Never' },
+                  { value: 'on', label: 'On date' },
+                  { value: 'after', label: 'After occurrences' },
+                ].map((option) => (
+                  <Pressable
+                    key={option.value}
+                    style={styles.repeatOptionRow}
+                    onPress={() => setRepeatEnds(option.value)}
+                  >
+                    <Text style={styles.repeatOptionText}>
+                      {option.label}
+                    </Text>
+
+                    <Ionicons
+                      name={
+                        repeatEnds === option.value
+                          ? 'radio-button-on'
+                          : 'radio-button-off'
+                      }
+                      size={22}
+                      color="#3c74cf"
+                    />
+                  </Pressable>
+                ))}
+
+                {repeatEnds === 'on' && (
+                  <TextInput
+                    style={styles.repeatEndInput}
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor="#888"
+                    value={repeatEndDate}
+                    onChangeText={setRepeatEndDate}
+                    keyboardType="numbers-and-punctuation"
+                  />
+                )}
+
+                {repeatEnds === 'after' && (
+                  <View style={styles.repeatCountRow}>
+                    <TextInput
+                      style={styles.repeatNumberInput}
+                      keyboardType="number-pad"
+                      value={repeatCount}
+                      onChangeText={setRepeatCount}
+                      maxLength={4}
+                    />
+
+                    <Text style={styles.repeatOptionText}>
+                      occurrences
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            <Text style={styles.repeatPreviewHint}>
+              Frontend preview only. Recurrence will not be saved
+              or applied to future dates yet.
+            </Text>
+
+          </ScrollView>
+        </View>
+      </Modal>
+
 
       {/* Add Friends Popup */}
       <Modal
@@ -1353,6 +1865,165 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
+  },
+
+
+  // Repeat selector
+  repeatPreviewHint: {
+    fontSize: 12,
+    color: '#888',
+    marginTop: 10,
+    marginBottom: 12,
+    lineHeight: 18,
+  },
+
+  // Full-screen Repeat popup
+  repeatModalContainer: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    paddingTop: Platform.OS === 'ios' ? 60 : 30,
+  },
+
+  repeatModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 22,
+    paddingVertical: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E5E5',
+  },
+
+  repeatModalTitle: {
+    fontSize: 21,
+    fontWeight: '700',
+    color: '#222',
+  },
+
+  repeatDoneText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#3c74cf',
+  },
+
+  repeatModalContent: {
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 70,
+  },
+
+  repeatOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 17,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEEEEE',
+    gap: 10,
+  },
+
+  repeatOptionText: {
+    fontSize: 16,
+    color: '#222',
+    flexShrink: 1,
+  },
+
+  customRepeatSection: {
+    marginTop: 24,
+  },
+
+  repeatSectionTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#222',
+    marginTop: 22,
+    marginBottom: 14,
+  },
+
+  repeatIntervalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+
+  repeatNumberInput: {
+    minWidth: 60,
+    height: 45,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    color: '#222',
+    textAlign: 'center',
+  },
+
+  repeatUnitButton: {
+    paddingHorizontal: 11,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: '#F3F4F6',
+  },
+
+  repeatUnitSelected: {
+    backgroundColor: '#555555',
+  },
+
+  repeatUnitText: {
+    fontSize: 14,
+    color: '#555',
+    fontWeight: '500',
+  },
+
+  repeatUnitTextSelected: {
+    color: '#FFFFFF',
+  },
+
+  repeatDaysRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 5,
+  },
+
+  repeatDayButton: {
+    flex: 1,
+    aspectRatio: 1,
+    borderRadius: 50,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  repeatDaySelected: {
+    backgroundColor: '#555555',
+  },
+
+  repeatDayText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#555',
+  },
+
+  repeatDayTextSelected: {
+    color: '#FFFFFF',
+  },
+
+  repeatEndInput: {
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 10,
+    padding: 14,
+    fontSize: 16,
+    marginTop: 12,
+    color: '#222',
+  },
+
+  repeatCountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 12,
   },
 
 });
