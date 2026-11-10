@@ -1,13 +1,42 @@
-import { Alert, StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity, RefreshControl, ScrollView } from 'react-native';
+
+import { Alert, StyleSheet, Text, View, Pressable, FlatList, Image, TouchableOpacity, RefreshControl, ScrollView, Modal } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState, useCallback } from 'react';
 import { useCalendar } from './CalendarContext';
-
+import { useAuth } from './AuthContext';
 
 export default function GroupsScreen( {navigation} ){
     const {groups, refreshGroups, toggleFavoriteGroup, groupInvites, refreshGroupInvites, respondToGroupInvite} = useCalendar();
     const [refreshing, setRefreshing] = useState(false);
     const [respondingInviteId, setRespondingInviteId] = useState(null);
+
+    const { user } = useAuth();
+
+    // Frontend-only group editing
+    const [isEditing, setIsEditing] = useState(false);
+    const [selectedGroupIds, setSelectedGroupIds] = useState([]);
+    const [leaveStep, setLeaveStep] = useState(null);
+    const [transferSelections, setTransferSelections] = useState({});
+
+    // Select or unselect a group
+    const toggleGroupSelection = (groupId) => {
+        const id = String(groupId);
+
+        setSelectedGroupIds((previous) =>
+            previous.includes(id)
+                ? previous.filter((selectedId) => selectedId !== id)
+                : [...previous, id]
+        );
+    };
+
+    // Exit editing and clear selections
+    const cancelEditing = () => {
+        setIsEditing(false);
+        setSelectedGroupIds([]);
+        setTransferSelections({});
+        setLeaveStep(null);
+    };
+
 
     // Pick up groups and members added from other devices when screen is focused (cached if within 30s)
     useEffect(() => {
@@ -46,19 +75,86 @@ export default function GroupsScreen( {navigation} ){
                 Number(Boolean(a.isFavorite));
     });
 
+
+    // Groups selected for leaving
+    const groupsToLeave = groups.filter((group) =>
+        selectedGroupIds.includes(String(group.id))
+    );
+
+    // Admin groups require a replacement admin
+    const adminGroupsToLeave = groupsToLeave.filter(
+        (group) => group.role === 'admin'
+    );
+
+    // Only other group members can receive ownership
+    const getTransferCandidates = (group) => {
+        const currentUserId = user?.id ?? user?.user_id;
+
+        return (group.members || []).filter((member) => {
+            const memberId = member.user_id ?? member.id;
+
+            return currentUserId != null
+                ? String(memberId) !== String(currentUserId)
+                : member.role !== 'admin';
+        });
+    };
+
+    const allTransfersSelected = adminGroupsToLeave.every(
+        (group) =>
+            getTransferCandidates(group).some(
+                (member) =>
+                    String(member.user_id ?? member.id) ===
+                    String(transferSelections[String(group.id)])
+            )
+    );
+
+    const startLeavingGroups = () => {
+        if (groupsToLeave.length === 0) return;
+
+        setTransferSelections({});
+        setLeaveStep(
+            adminGroupsToLeave.length > 0 ? 'transfer' : 'confirm'
+        );
+    };
+
+    const confirmLeavePreview = () => {
+        // Frontend preview only. No backend changes.
+        cancelEditing();
+
+        Alert.alert(
+            'Preview Only',
+            'The leave-group flow is working! No groups were left and no admin ownership was transferred.'
+        );
+    };
+
+
     return(
             <View style={styles.container}>
 
                 <View style={styles.header}>
                     <Text style={styles.title}>Groups</Text>
 
-                    <Pressable
-                        onPress={() => {
-                            //open sidebar
-                        }}
-                    >
-                        <Ionicons name="settings-outline" size={24} color="black"/>
-                    </Pressable>
+                    
+                        <Pressable
+                            onPress={() => {
+                                if (isEditing) {
+                                    cancelEditing();
+                                } else {
+                                    setIsEditing(true);
+                                }
+                            }}
+                            style={styles.editGroupsButton}
+                        >
+                            <Ionicons
+                                name={isEditing ? 'close-outline' : 'pencil-outline'}
+                                size={24}
+                                color="#222"
+                            />
+                            <Text style={styles.editGroupsText}>
+                                {isEditing ? 'Cancel' : 'Edit'}
+                            </Text>
+                        </Pressable>
+
                 </View>
 
                 {groupInvites.length > 0 && (
@@ -139,16 +235,33 @@ export default function GroupsScreen( {navigation} ){
                                 <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
                             }
                             renderItem={({item}) => (
-                                <TouchableOpacity 
+                                <TouchableOpacity
                                     style={styles.groupCard}
                                     onPress={() => {
-                                        navigation.navigate('GroupCalendar', {
-                                            groupId: item.id,
-                                            groupName: item.name,
-                                        });
+                                        if (isEditing) {
+                                            toggleGroupSelection(item.id);
+                                        } else {
+                                            navigation.navigate('GroupCalendar', {
+                                                groupId: item.id,
+                                                groupName: item.name,
+                                            });
+                                        }
                                     }}
                                     activeOpacity={0.7}
                                 >
+                                    {isEditing && (
+                                        <Ionicons
+                                            name={
+                                                selectedGroupIds.includes(String(item.id))
+                                                    ? 'checkbox'
+                                                    : 'square-outline'
+                                            }
+                                            size={26}
+                                            color="#3c74cf"
+                                            style={{ marginRight: 12 }}
+                                        />
+                                    )}
+
 
                                     {item.image ? (
                                         <Image
@@ -197,51 +310,252 @@ export default function GroupsScreen( {navigation} ){
                                             ))}
                                         </View>
                                     </View>
+                                    
+                                    {!isEditing && (
+                                        <Pressable
+                                            style={styles.pinButton}
+                                            hitSlop={8}
+                                            onPress={(event) => {
+                                                event.stopPropagation();
+                                                toggleFavoriteGroup(item.id);
+                                            }}
+                                            accessibilityRole='button'
+                                            accessibilityLabel={
+                                                item.isFavorite
+                                                    ? `Unpin ${item.name}`
+                                                    : `Pin ${item.name}`
+                                            }
+                                        >
+                                            <Ionicons
+                                                name={
+                                                    item.isFavorite
+                                                        ? 'star'
+                                                        : 'star-outline'
+                                                }
+                                                size={18}
+                                                color={
+                                                    item.isFavorite
+                                                        ? '#3c74cf'
+                                                        : '#808080'   
+                                                }
+                                            />
+                                        </Pressable>
+                                    )}
 
-                                    <Pressable
-                                        style={styles.pinButton}
-                                        hitSlop={8}
-                                        onPress={(event) => {
-                                            event.stopPropagation();
-                                            toggleFavoriteGroup(item.id);
-                                        }}
-                                        accessibilityRole='button'
-                                        accessibilityLabel={
-                                            item.isFavorite
-                                                ? `Unpin ${item.name}`
-                                                : `Pin ${item.name}`
-                                        }
-                                    >
+                                    
+                                    {/* Hide arrow when selecting groups */}
+                                    {!isEditing && (
                                         <Ionicons
-                                            name={
-                                                item.isFavorite
-                                                    ? 'star'
-                                                    : 'star-outline'
-                                            }
-                                            size={18}
-                                            color={
-                                                item.isFavorite
-                                                    ? '#3c74cf'
-                                                    : '#808080'   
-                                            }
+                                            name="chevron-forward"
+                                            size={24}
+                                            color="#333333"
                                         />
-                                    </Pressable>
-
-                                    {/* Navigation arrow */}
-                                    <Ionicons
-                                        name="chevron-forward"
-                                        size={24}
-                                        color="#333333"
-                                    />
+                                    )}
 
                                 </TouchableOpacity>
-                            )}   
+                            )} 
+                       
                         />
+
+                        {isEditing && (
+                            <Pressable
+                                style={[
+                                    styles.leaveSelectedButton,
+                                    selectedGroupIds.length === 0 && {
+                                        backgroundColor: '#B0B0B0',
+                                    },
+                                ]}
+                                disabled={selectedGroupIds.length === 0}
+                                onPress={startLeavingGroups}
+                            >
+                                <Text style={styles.leaveSelectedText}>
+                                    Leave Selected Groups ({selectedGroupIds.length})
+                                </Text>
+                            </Pressable>
+                        )}
                     </View>
+                
                 )}
+
+                {/* Frontend-only Leave Groups popup */}
+                <Modal
+                    visible={leaveStep !== null}
+                    transparent
+                    animationType="fade"
+                    onRequestClose={() => setLeaveStep(null)}
+                >
+                    <View style={styles.leaveModalOverlay}>
+                        <View style={styles.leaveModalPanel}>
+
+                            <ScrollView
+                                showsVerticalScrollIndicator={false}
+                                keyboardShouldPersistTaps="handled"
+                            >
+                                {leaveStep === 'transfer' ? (
+                                    <>
+                                        <Text style={styles.leaveModalTitle}>
+                                            Transfer Group Ownership
+                                        </Text>
+
+                                        <Text style={styles.leaveModalDescription}>
+                                            Choose a new admin for each group
+                                            before leaving.
+                                        </Text>
+
+                                        {adminGroupsToLeave.map((group) => {
+                                            const candidates =
+                                                getTransferCandidates(group);
+
+                                            return (
+                                                <View
+                                                    key={String(group.id)}
+                                                    style={{ marginBottom: 20 }}
+                                                >
+                                                    <Text style={styles.transferGroupName}>
+                                                        {group.name}
+                                                    </Text>
+
+                                                    {candidates.length === 0 ? (
+                                                        <Text style={{ color: '#DC2626' }}>
+                                                            No eligible members available.
+                                                            Add another member before leaving.
+                                                        </Text>
+                                                    ) : (
+                                                        candidates.map((member) => {
+                                                            const memberId = String(
+                                                                member.user_id ?? member.id
+                                                            );
+
+                                                            const selected =
+                                                                transferSelections[
+                                                                    String(group.id)
+                                                                ] === memberId;
+
+                                                            return (
+                                                                <Pressable
+                                                                    key={memberId}
+                                                                    style={styles.transferMemberRow}
+                                                                    onPress={() =>
+                                                                        setTransferSelections(
+                                                                            (previous) => ({
+                                                                                ...previous,
+                                                                                [String(group.id)]:
+                                                                                    memberId,
+                                                                            })
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Ionicons
+                                                                        name={
+                                                                            selected
+                                                                                ? 'radio-button-on'
+                                                                                : 'radio-button-off'
+                                                                        }
+                                                                        size={24}
+                                                                        color="#3c74cf"
+                                                                    />
+
+                                                                    <Text style={{ fontSize: 16, flex: 1 }}>
+                                                                        {member.name ||
+                                                                            member.username ||
+                                                                            'Unknown Member'}
+                                                                    </Text>
+                                                                </Pressable>
+                                                            );
+                                                        })
+                                                    )}
+                                                </View>
+                                            );
+                                        })}
+                                    </>
+                                ) : (
+                                    <>
+                                        <Text style={styles.leaveModalTitle}>
+                                            Leave Selected Groups?
+                                        </Text>
+
+                                        <Text style={styles.leaveModalDescription}>
+                                            You selected {groupsToLeave.length} group(s):
+                                        </Text>
+
+                                        {groupsToLeave.map((group) => (
+                                            <Text
+                                                key={String(group.id)}
+                                                style={{ marginBottom: 8 }}
+                                            >
+                                                {'• ' + group.name}
+                                            </Text>
+                                        ))}
+
+                                        <Text style={styles.leaveModalDescription}>
+                                            Are you sure you want to continue?
+                                        </Text>
+                                    </>
+                                )}
+                            </ScrollView>
+
+                            <Text style={styles.previewHint}>
+                                Frontend preview only — no groups will be left.
+                            </Text>
+
+                            <View style={styles.leaveModalButtons}>
+                                <Pressable
+                                    style={styles.cancelLeaveButton}
+                                    onPress={() => {
+                                        if (
+                                            leaveStep === 'confirm' &&
+                                            adminGroupsToLeave.length > 0
+                                        ) {
+                                            setLeaveStep('transfer');
+                                        } else {
+                                            setLeaveStep(null);
+                                        }
+                                    }}
+                                >
+                                    <Text style={styles.cancelLeaveText}>
+                                        {leaveStep === 'confirm' &&
+                                        adminGroupsToLeave.length > 0
+                                            ? 'Back'
+                                            : 'Cancel'}
+                                    </Text>
+                                </Pressable>
+
+                                <Pressable
+                                    style={[
+                                        styles.confirmLeaveButton,
+                                        leaveStep === 'transfer' &&
+                                        !allTransfersSelected && {
+                                            backgroundColor: '#B0B0B0',
+                                        },
+                                    ]}
+                                    disabled={
+                                        leaveStep === 'transfer' &&
+                                        !allTransfersSelected
+                                    }
+                                    onPress={() => {
+                                        if (leaveStep === 'transfer') {
+                                            setLeaveStep('confirm');
+                                        } else {
+                                            confirmLeavePreview();
+                                        }
+                                    }}
+                                >
+                                    <Text style={styles.confirmLeaveText}>
+                                        {leaveStep === 'transfer'
+                                            ? 'Continue'
+                                            : 'Confirm Leave'}
+                                    </Text>
+                                </Pressable>
+                            </View>
+
+                        </View>
+                    </View>
+                </Modal>
+
             </View>
         );
 }
+
 
 
 const styles = StyleSheet.create({
@@ -417,4 +731,120 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
+
+  // Edit Groups button
+  editGroupsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 8,
+  },
+
+  editGroupsText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#222',
+  },
+
+  // Leave Selected Groups button
+  leaveSelectedButton: {
+    backgroundColor: '#DC2626',
+    padding: 16,
+    marginHorizontal: 16,
+    marginVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+
+  leaveSelectedText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+
+  // Leave Groups popup background
+  leaveModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+
+  // Popup container
+  leaveModalPanel: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 24,
+    maxHeight: '80%',
+  },
+
+  leaveModalTitle: {
+    fontSize: 21,
+    fontWeight: 'bold',
+    color: '#222',
+    marginBottom: 12,
+  },
+
+  leaveModalDescription: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 20,
+    lineHeight: 21,
+  },
+
+  // Admin transfer section
+  transferGroupName: {
+    fontSize: 17,
+    fontWeight: '600',
+    marginBottom: 10,
+    color: '#222',
+  },
+
+  transferMemberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+  },
+
+  previewHint: {
+    fontSize: 12,
+    color: '#888',
+    textAlign: 'center',
+    marginVertical: 12,
+  },
+
+  // Popup buttons
+  leaveModalButtons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+
+  cancelLeaveButton: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 10,
+    backgroundColor: '#F3F4F6',
+    alignItems: 'center',
+  },
+
+  cancelLeaveText: {
+    fontWeight: '600',
+    color: '#555',
+  },
+
+  confirmLeaveButton: {
+    flex: 1,
+    padding: 14,
+    borderRadius: 10,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+  },
+
+  confirmLeaveText: {
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+
+
 });
