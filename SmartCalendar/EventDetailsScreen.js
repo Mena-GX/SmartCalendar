@@ -136,122 +136,31 @@ export default function EventDetailsScreen({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      
+      onRequestClose={() => {
+        if (showInvitePopup) {
+          Keyboard.dismiss();
+          setShowInvitePopup(false);
+        } else {
+          onClose();
+        }
+      }}
+
     >
-      <View style={styles.overlay}>
+      
+    <View style={showInvitePopup ? styles.fullScreenOverlay : styles.overlay}>
+      {!showInvitePopup && (
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
         />
+      )}
 
+      {!showInvitePopup && (
         <View style={styles.modalContent}>
+
         
-        {showInvitePopup && (
-          <View style={styles.invitePopupOverlay}>
-            <View style={styles.invitePopupContent}>
-              <View style={styles.invitePopupHeader}>
-                <Text style={styles.heading}>
-                  {isGroupEvent ? 'Manage Invited Members' : 'Manage Invited Friends'}
-                </Text>
-                <Pressable
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    setShowInvitePopup(false);
-                  }}
-                >
-                  <Ionicons name="close" size={24} color="#555" />
-                </Pressable>
-              </View>
-
-              <View style={styles.inviteSearchContainer}>
-                <Ionicons name="search-outline" size={20} color="#888" />
-                <TextInput
-                  style={styles.inviteSearchInput}
-                  placeholder={isGroupEvent ? 'Search group members...' : 'Search friends...'}
-                  placeholderTextColor="#999"
-                  value={friendSearch}
-                  onChangeText={setFriendSearch}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-              </View>
-
-              <ScrollView
-                style={styles.inviteFriendsList}
-                keyboardShouldPersistTaps="handled"
-                keyboardDismissMode="on-drag"
-              >
-                {filteredFriends.length > 0 ? (
-                  filteredFriends.map((friend) => (
-                    <Pressable
-                      key={friend.id}
-                      style={styles.inviteFriendRow}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        toggleFriendSelection(friend.id);
-                      }}
-                    >
-                      <View style={styles.invitedFriendAvatar}>
-                        <Text style={styles.invitedFriendInitial}>
-                          {friend.name.charAt(0)}
-                        </Text>
-                      </View>
-
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.invitedFriendName}>{friend.name}</Text>
-                        <Text style={styles.invitedFriendUsername}>
-                          {friend.username ? `@${friend.username}` : ''}
-                        </Text>
-                      </View>
-
-                      <Ionicons
-                        name={
-                          selectedFriends.includes(friend.id)
-                            ? 'checkbox'
-                            : 'square-outline'
-                        }
-                        size={25}
-                        color={
-                          selectedFriends.includes(friend.id)
-                            ? '#555555'
-                            : '#AAAAAA'
-                        }
-                      />
-                    </Pressable>
-                  ))
-                ) : (
-                  <Text style={styles.inviteEmptyText}>
-                    {isGroupEvent ? 'No matching group members.' : 'No matching friends found.'}
-                  </Text>
-                )}
-              </ScrollView>
-              
-              <Pressable
-                style={styles.inviteDoneButton}
-                onPress={async () => {
-                  Keyboard.dismiss();
-
-                  try {
-                    await updateEvent(event.id, {
-                      ...event,
-                      guestIds: selectedFriends,
-                    });
-
-                    setShowInvitePopup(false);
-                    console.log('Updated event invitations:', selectedFriends);
-                  } catch (error) {
-                    console.error('Failed to update invitations:', error);
-                  }
-                }}
-              >
-
-                <Text style={styles.inviteDoneText}>
-                  Done ({selectedFriends.length})
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
+        
 
 
           <ScrollView
@@ -405,8 +314,117 @@ export default function EventDetailsScreen({
               <Text style={styles.deleteButtonText}>Delete</Text>
             </Pressable>
           </View>
+         
           </ScrollView>
         </View>
+      )}
+
+      {showInvitePopup && (
+          <View style={styles.invitePopupOverlay}>
+            <View style={styles.invitePopupContent}>
+              <View style={styles.invitePopupHeader}>
+                <Text style={styles.heading}>
+                  {isGroupEvent ? 'Manage Invited Members' : 'Manage Invited Friends'}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setShowInvitePopup(false);
+                  }}
+                >
+                  <Ionicons name="close" size={24} color="#555" />
+                </Pressable>
+              </View>
+
+              <View style={styles.inviteSearchContainer}>
+                <Ionicons name="search-outline" size={20} color="#888" />
+                <TextInput
+                  style={styles.inviteSearchInput}
+                  placeholder={isGroupEvent ? 'Search group members...' : 'Search friends...'}
+                  placeholderTextColor="#999"
+                  value={friendSearch}
+                  onChangeText={setFriendSearch}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+
+              <ScrollView
+                style={styles.inviteFriendsList}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+              >
+                {filteredFriends.length > 0 ? (
+                  filteredFriends.map((friend) => (
+                    <Pressable
+                      key={friend.id}
+                      style={styles.inviteFriendRow}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        toggleFriendSelection(friend.id);
+                      }}
+                    >
+                      <View style={styles.invitedFriendAvatar}>
+                        <Text style={styles.invitedFriendInitial}>
+                          {friend.name.charAt(0)}
+                        </Text>
+                      </View>
+
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.invitedFriendName}>{friend.name}</Text>
+                        <Text style={styles.invitedFriendUsername}>
+                          {friend.username ? `@${friend.username}` : ''}
+                        </Text>
+                      </View>
+
+                      <Ionicons
+                        name={
+                          selectedFriends.includes(friend.id)
+                            ? 'checkbox'
+                            : 'square-outline'
+                        }
+                        size={25}
+                        color={
+                          selectedFriends.includes(friend.id)
+                            ? '#555555'
+                            : '#AAAAAA'
+                        }
+                      />
+                    </Pressable>
+                  ))
+                ) : (
+                  <Text style={styles.inviteEmptyText}>
+                    {isGroupEvent ? 'No matching group members.' : 'No matching friends found.'}
+                  </Text>
+                )}
+              </ScrollView>
+              
+              <Pressable
+                style={styles.inviteDoneButton}
+                onPress={async () => {
+                  Keyboard.dismiss();
+
+                  try {
+                    await updateEvent(event.id, {
+                      ...event,
+                      guestIds: selectedFriends,
+                    });
+
+                    setShowInvitePopup(false);
+                    console.log('Updated event invitations:', selectedFriends);
+                  } catch (error) {
+                    console.error('Failed to update invitations:', error);
+                  }
+                }}
+              >
+
+                <Text style={styles.inviteDoneText}>
+                  Done ({selectedFriends.length})
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
       </View>
     </Modal>
   );
@@ -417,15 +435,21 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
     justifyContent: 'center',
-    paddingHorizontal: 20,
   },
+  
+  fullScreenOverlay: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+
   modalContent: {
     backgroundColor: '#FFFFFF',
     padding: 24,
     borderRadius: 18,
-    width: '100%',
+    marginHorizontal: 20,
     maxHeight: '85%',
   },
+
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -557,23 +581,20 @@ const styles = StyleSheet.create({
     color: '#555555',
   },
   
+ 
   invitePopupOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 10,
-    borderRadius: 18,
+    flex: 1,
+    width: '100%',
+    backgroundColor: '#FFFFFF',
   },
 
   invitePopupContent: {
+    flex: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 24,
-    width: '90%',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
+    paddingHorizontal: 24,
+    paddingTop: 60,
+    paddingBottom: 30,
+    width: '100%',
   },
   
   invitePopupHeader: {
@@ -602,9 +623,9 @@ const styles = StyleSheet.create({
   },
 
   inviteFriendsList: {
+    flex: 1,
     width: '100%',
-    maxHeight: 240,
-    marginTop: 12,
+    marginTop: 16,
   },
 
   inviteFriendRow: {
