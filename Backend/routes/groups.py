@@ -15,6 +15,7 @@ from helpers import (
     are_friends,
     fetch_group_invitation,
     handle_db_error,
+    dispatch_notification,
 )
 
 logger = logging.getLogger("smart_calendar.groups")
@@ -513,16 +514,16 @@ def invite_group_member(group_id):
             return {"error": "failed to insert into group_invitations: the database returned no row"}, 500
         invitation = insert_res.data[0]
 
-        # In-app notification for existing registered user
         try:
-            supabase.table("notifications").insert({
-                "user_id": user_id,
-                "type": "group_invite_received",
-                "actor_id": g.current_user.id,
-                "group_id": group_id,
-                "message": f"You've been invited to join {group['name']}",
-                "data": {"invitation_id": invitation["id"]},
-            }).execute()
+            dispatch_notification(
+                user_id,
+                "group_invite_received",
+                f"You've been invited to join {group['name']}",
+                title="Group Invitation",
+                actor_id=g.current_user.id,
+                group_id=group_id,
+                data={"invitation_id": invitation["id"], "group_name": group["name"]},
+            )
         except Exception as e:
             logger.warning("Failed to create invite notification for %s: %s", invitation["id"], e)
 

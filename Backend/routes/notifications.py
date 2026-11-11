@@ -147,18 +147,74 @@ def remove_push_token():
 # Notification Preferences
 # ==============================================================================
 
+PREFERENCE_FIELDS = (
+    "push_enabled",
+    "email_enabled",
+    "notify_group_events",
+    "notify_friend_requests",
+    "notify_group_invites",
+    "notify_event_invites",
+)
+
+
+def default_preferences(user_id):
+    # mirrors the column defaults in schema.sql, since rows are only created on first save
+    return {"user_id": user_id, **{field: True for field in PREFERENCE_FIELDS}, "updated_at": None}
+
+
 @notifications.get('/preferences')
 @auth_required
 def get_preferences():
     """Fetch push and email notification preferences for the current user."""
-    return {"message": "Not yet Implemented"}, 501
+    user_id = g.current_user.id
+    try:
+        res = (
+            supabase.table("notification_preferences")
+            .select("*")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+    except Exception as e:
+        return handle_db_error(e, "select notification_preferences")
+    return {"preferences": res.data[0] if res.data else default_preferences(user_id)}, 200
 
 
 @notifications.put('/preferences')
 @auth_required
 def update_preferences():
     """Update push and email notification preferences."""
-    return {"message": "Not yet Implemented"}, 501
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return {"error": "request body must be a JSON object"}, 400
+
+    unknown = [key for key in body if key not in PREFERENCE_FIELDS]
+    if unknown:
+        return {"error": f"request body has unknown field '{unknown[0]}', expected one of {', '.join(PREFERENCE_FIELDS)}"}, 400
+
+    changes = {}
+    for field in PREFERENCE_FIELDS:
+        if field in body:
+            value = body[field]
+            if not isinstance(value, bool):
+                return {"error": f"{field} in request body must be a boolean, got {type(value).__name__} {value!r}"}, 400
+            changes[field] = value
+    if not changes:
+        return {"error": f"request body must include at least one of {', '.join(PREFERENCE_FIELDS)}"}, 400
+
+    user_id = g.current_user.id
+    try:
+        res = (
+            supabase.table("notification_preferences")
+            .upsert(
+                {"user_id": user_id, **changes, "updated_at": datetime.now(timezone.utc).isoformat()},
+                on_conflict="user_id",
+            )
+            .execute()
+        )
+    except Exception as e:
+        return handle_db_error(e, "upsert notification_preferences")
+    return {"preferences": res.data[0] if res.data else {**default_preferences(user_id), **changes}}, 200
 
 
 # ==============================================================================

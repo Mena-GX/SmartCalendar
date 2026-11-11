@@ -33,7 +33,14 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#3978d7",
+          "defaultChannel": "default"
+        }
+      ]
     ]
   }
 }

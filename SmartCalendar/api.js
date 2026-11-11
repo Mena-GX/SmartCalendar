@@ -424,6 +424,8 @@ export function fromApiNotification(row) {
     isRead: row.is_read ?? false,
     type: row.type,
     data: row.data || {},
+    groupId: row.group_id || null,
+    eventId: row.event_id || null,
     createdAt: row.created_at,
   };
 }
@@ -470,12 +472,30 @@ export async function removePushTokenApi(token) {
   });
 }
 
+export async function fetchNotificationPreferencesApi() {
+  const data = await apiFetch('/notifications/preferences');
+  return data.preferences;
+}
+
+export async function updateNotificationPreferencesApi(changes) {
+  const data = await apiFetch('/notifications/preferences', {
+    method: 'PUT',
+    body: changes,
+  });
+  return data.preferences;
+}
+
+// backend route is still a stub, so this rejects until event invitations land
+export async function respondEventInviteApi(invitationId, accepted) {
+  return await apiFetch(`/events/invitations/${invitationId}`, {
+    method: 'PUT',
+    body: { accepted },
+  });
+}
+
 export async function sendTestNotificationApi(payload = {}) {
   return await apiFetch('/notifications/test', {
     method: 'POST',
     body: payload,
   });
 }
-
-
-
