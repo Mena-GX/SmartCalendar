@@ -202,6 +202,18 @@ export async function respondGroupInviteApi(invitationId, accepted) {
   });
 }
 
+export async function fetchGroupPendingInvitationsApi(groupId, status = 'pending') {
+  const query = status ? `?status=${encodeURIComponent(status)}` : '';
+  const data = await apiFetch(`/groups/${groupId}/invitations${query}`);
+  return data.invitations || [];
+}
+
+export async function cancelGroupInvitationApi(groupId, invitationId) {
+  return await apiFetch(`/groups/${groupId}/invitations/${invitationId}`, {
+    method: 'DELETE',
+  });
+}
+
 export function fromApiCalendar(row, fallbackColor) {
   const isPersonalSentinel = row.name === 'Personal' && !row.group_id;
   const isGroup = Boolean(row.group_id);

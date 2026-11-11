@@ -453,7 +453,7 @@ def fetch_group_invitation(invitation_id):
         return None
     res = (
         supabase.table("group_invitations")
-        .select("id, group_id, invited_by, invited_user_id, role, status, created_at")
+        .select("id, group_id, invited_by, invited_user_id, invited_email, role, status, created_at")
         .eq("id", invitation_id)
         .limit(1)
         .execute()
