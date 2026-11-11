@@ -1,3 +1,4 @@
+import logging
 from flask import Blueprint, request, g
 from helpers import (
     supabase,
@@ -11,14 +12,17 @@ from helpers import (
     fetch_accessible_calendar,
     is_group_member,
     is_group_admin,
+    fetch_group,
     are_friends,
     parse_time,
     HEX_COLOR,
     PRIVACY_LEVELS,
     sanitize_event_for_viewer,
     handle_db_error,
+    dispatch_notification,
 )
 
+logger = logging.getLogger("smart_calendar.events")
 events = Blueprint('events', __name__)
 
 EVENT_SELECT = "*, calendars!inner(name, user_id, group_id, default_privacy, visibility)"
@@ -96,6 +100,82 @@ def validate_event(event):
     if privacy is not None and privacy not in PRIVACY_LEVELS:
         return f"privacy_level must be one of: {', '.join(PRIVACY_LEVELS)}"
     return None
+
+
+def notify_group_event(group_id, event_id, event_title, notification_type, calendar_id=None):
+    """
+    If an event belongs to a group calendar, notify all other group members about
+    the event addition, update, or deletion.
+    """
+    if not group_id or not is_uuid(str(group_id)):
+        return
+
+    try:
+        group = fetch_group(group_id)
+        group_name = group.get("name") if group else "Group"
+
+        actor_id = g.current_user.id
+        profile = (
+            supabase.table("profiles")
+            .select("name, username")
+            .eq("id", actor_id)
+            .limit(1)
+            .execute()
+        )
+        p = profile.data[0] if profile.data else {}
+        actor_name = p.get("name") or p.get("username") or "Someone"
+
+        members_res = (
+            supabase.table("group_members")
+            .select("user_id")
+            .eq("group_id", group_id)
+            .execute()
+        )
+        recipient_ids = [m["user_id"] for m in (members_res.data or []) if m.get("user_id")]
+        if not recipient_ids:
+            return
+
+        title_display = (event_title or "").strip() or "Untitled Event"
+        if notification_type == "group_event_added":
+            title = group_name
+            message = f"{actor_name} added '{title_display}' to {group_name}"
+        elif notification_type == "group_event_updated":
+            title = group_name
+            message = f"{actor_name} updated '{title_display}' in {group_name}"
+        elif notification_type == "group_event_deleted":
+            title = group_name
+            message = f"{actor_name} cancelled '{title_display}' in {group_name}"
+        else:
+            title = group_name
+            message = f"{actor_name} modified '{title_display}' in {group_name}"
+
+        # For deleted events, column event_id in public.notifications cannot be set
+        # because the FK to public.events would fail (or cascade delete).
+        # We pass the ID in data instead.
+        db_event_id = None if notification_type == "group_event_deleted" else event_id
+
+        dispatch_notification(
+            recipient_user_ids=recipient_ids,
+            notification_type=notification_type,
+            title=title,
+            message=message,
+            actor_id=actor_id,
+            group_id=group_id,
+            event_id=db_event_id,
+            data={
+                "event_id": str(event_id) if event_id else None,
+                "group_id": str(group_id),
+                "calendar_id": str(calendar_id) if calendar_id else None,
+            },
+        )
+    except Exception as e:
+        logger.warning(
+            "Failed to notify group %s for event %s (type %s): %s",
+            group_id,
+            event_id,
+            notification_type,
+            e,
+        )
 
 
 @events.get('/')
@@ -200,7 +280,31 @@ def create_event():
     except Exception as e:
         return handle_db_error(e)
     created_id = created.data[0]["id"]
-    return {"event": fetch_accessible_event(created_id, user_id) or created.data[0]}, 201
+    event_obj = fetch_accessible_event(created_id, user_id) or created.data[0]
+
+    # Notify group members if event was created on a group calendar
+    group_id = None
+    cal_info = event_obj.get("calendars") if isinstance(event_obj, dict) else None
+    if isinstance(cal_info, dict):
+        group_id = cal_info.get("group_id")
+    if not group_id and event.get("calendar_id"):
+        try:
+            cal_row = supabase.table("calendars").select("group_id").eq("id", event["calendar_id"]).limit(1).execute()
+            if cal_row.data:
+                group_id = cal_row.data[0].get("group_id")
+        except Exception:
+            pass
+
+    if group_id:
+        notify_group_event(
+            group_id=group_id,
+            event_id=created_id,
+            event_title=event_obj.get("title") if isinstance(event_obj, dict) else event.get("title"),
+            notification_type="group_event_added",
+            calendar_id=event.get("calendar_id"),
+        )
+
+    return {"event": event_obj}, 201
 
 
 @events.put('/<event_id>')
@@ -236,7 +340,22 @@ def edit_event(event_id):
             supabase.table("events").update(changes).eq("id", event_id).execute()
         except Exception as e:
             return handle_db_error(e)
-    return {"event": fetch_accessible_event(event_id, user_id)}, 200
+
+    updated_event = fetch_accessible_event(event_id, user_id) or existing
+
+    # Notify group members if event belongs to a group calendar
+    updated_cal = (updated_event.get("calendars") or {}) if isinstance(updated_event, dict) else {}
+    target_group_id = updated_cal.get("group_id") or group_id
+    if target_group_id:
+        notify_group_event(
+            group_id=target_group_id,
+            event_id=event_id,
+            event_title=updated_event.get("title") or existing.get("title"),
+            notification_type="group_event_updated",
+            calendar_id=updated_event.get("calendar_id") or existing.get("calendar_id"),
+        )
+
+    return {"event": updated_event}, 200
 
 
 @events.delete('/<event_id>')
@@ -260,6 +379,17 @@ def delete_event(event_id):
         supabase.table("events").delete().eq("id", event_id).execute()
     except Exception as e:
         return handle_db_error(e)
+
+    # If it was on a group calendar, notify group members
+    if group_id:
+        notify_group_event(
+            group_id=group_id,
+            event_id=event_id,
+            event_title=existing.get("title"),
+            notification_type="group_event_deleted",
+            calendar_id=existing.get("calendar_id"),
+        )
+
     return "", 204
 
 
