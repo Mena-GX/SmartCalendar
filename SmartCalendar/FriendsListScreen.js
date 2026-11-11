@@ -1,4 +1,4 @@
-import {View, Text, StyleSheet, FlatList, Image, Pressable, Alert, ActivityIndicator} from 'react-native'
+import {View, Text, StyleSheet, FlatList, Image, Pressable, Alert, ActivityIndicator, Modal} from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { useFriends } from './FriendsContext'
 import { useState, useEffect } from 'react';
@@ -16,6 +16,7 @@ export default function FriendsListScreen({navigation}){
     const [isEditing, setIsEditing] = useState(false);
     const [selectedFriends, setSelectedFriends] = useState([]);
     const [processingIds, setProcessingIds] = useState([]);
+    const [selectedFriend, setSelectedFriend] = useState(null);
 
     useEffect(() => {
         const unsubscribe = navigation?.addListener?.('focus', () => {
@@ -83,6 +84,36 @@ export default function FriendsListScreen({navigation}){
         );
     };
 
+    const handleRemoveSelectedFriend = () => {
+        if(!selectedFriend) return;
+
+        Alert.alert(
+            'Remove Friend',
+            `Are you sure you want to remove ${selectedFriend.name} from your friends?`,
+            [
+                {
+                    text: 'Cancel',
+                    style: 'cancel',
+                },
+                {
+                    text: 'Remove',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            await removeFriend([selectedFriend.id]);
+                            setSelectedFriend(null);
+                        } catch (error) {
+                            Alert.alert(
+                                'Unable to Remove Friend', 
+                                error.message || 'Something went wrong. Please try again.'
+                            );
+                        }
+                    },
+                },
+            ]
+        );
+    };
+
     const handleRequestAction = async (request, action) => {
         setProcessingIds((current) => [
             ...current,
@@ -125,9 +156,10 @@ export default function FriendsListScreen({navigation}){
                 onPress={() => {
                     if(isEditing) {
                         toggleFriendSelection(item.id);
+                    } else {
+                        setSelectedFriend(item);
                     }
                 }}
-                disabled={!isEditing}
             >
                 <Image
                     source={item.profilePicture}
@@ -517,6 +549,66 @@ export default function FriendsListScreen({navigation}){
                     </Pressable>
                 </View>
             )}
+
+            <Modal
+                visible={selectedFriend !== null}
+                transparent={true}
+                animationType="fade"
+                onRequestClose={() => setSelectedFriend(null)}
+            >
+                <Pressable
+                    style={styles.modalOverlay}
+                    onPress={() => setSelectedFriend(null)}
+                >
+                    <View
+                        style={styles.friendModal}
+                        onStartShouldSetResponder={() => true}
+                    >
+                        <Pressable
+                            style={styles.modalCloseButton}
+                            onPress={() => setSelectedFriend(null)}
+                        >
+                            <Ionicons
+                                name="close"
+                                size={24}
+                                color="#777"
+                            />
+                        </Pressable>
+
+                        {selectedFriend && (
+                            <>
+                                <Image
+                                    source={selectedFriend.profilePicture}
+                                    style={styles.modalProfilePicture}
+                                />
+
+                                <Text style={styles.modalFriendName}>
+                                    {selectedFriend.name}
+                                </Text>
+
+                                <Text style={styles.modalUsername}>
+                                    @{selectedFriend.username}
+                                </Text>
+
+                                <Pressable
+                                    style={styles.modalRemoveButton}
+                                    onPress={handleRemoveSelectedFriend}
+                                >
+                                    <Ionicons
+                                        name="person-remove-outline"
+                                        size={18}
+                                        color="#fff"
+                                    />
+
+                                    <Text style={styles.modalRemoveButtonText}>
+                                        Remove Friend
+                                    </Text>
+                                </Pressable>
+                            </>
+                        )}
+                    </View>
+                </Pressable>
+            </Modal>
         </View>
     );
 }
@@ -831,5 +923,74 @@ const styles = StyleSheet.create({
         height: 40, 
         alignItems: 'center',
         justifyContent: 'center',
+    },
+
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,.45)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 30,
+    },
+
+    friendModal: {
+        width: '100%',
+        maxWidth: 350,
+        backgroundColor: '#fff',
+        borderRadius: 20,
+        padding: 25,
+        alignItems: 'center',
+        elevation: 8,
+        shadowColor: '#000',
+        shadowOffset: {
+            width: 0,
+            height: 4,
+        },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+    },
+
+    modalCloseButton: {
+        alignSelf: 'flex-end',
+        padding: 4,
+        marginBottom: 5,
+    },
+
+    modalProfilePicture: {
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        marginBottom: 15,
+    },
+
+    modalFriendName: {
+        fontSize: 22,
+        fontWeight: 'bold',
+        color: '#222',
+        marginBottom: 5,
+        textAlign: 'center',
+    },
+
+    modalUsername: {
+        fontSize: 15,
+        color: "#888",
+        marginBottom: 25,
+    },
+
+    modalRemoveButton: {
+        width: '100%',
+        height: 48,
+        backgroundColor: '#d93636',
+        borderRadius: 12,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 8,
+    },
+
+    modalRemoveButtonText: {
+        color: '#fff',
+        fontSize: 15,
+        fontWeight: '600',
     },
 });
