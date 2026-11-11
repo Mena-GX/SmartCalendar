@@ -121,8 +121,8 @@ export default function NotificationScreen({ navigation }){
     };
 
     const openNotification = (item) => {
-        markAsRead(item.id);
         const route = routeForNotification(item.type, item.data, item.groupId);
+
         // invites are answered from this screen
         if (route && route.screen !== 'Notifications') {
             navigateToRoute(navigation, route);
@@ -216,22 +216,46 @@ export default function NotificationScreen({ navigation }){
     };
 
     //swipe to delete
-    const renderRightActions = (id) => {
+    const renderRightActions = (item) => {
         return (
-            <Pressable
-                style={styles.deleteButton}
-                onPress={() => deleteNotifications(id)}
-                accessibilityRole='button'
-                accessibilityLabel='Delete notification'
-            >
-                <Ionicons
-                    name="trash-outline"
-                    size={26}
-                    color="white"
-                />
+            <View style={styles.swipeActionsContainer}>
 
-                <Text style={styles.deleteButtonText}>Delete</Text>
-            </Pressable>
+                <Pressable
+                    style={[
+                        styles.markReadButton,
+                        item.isRead && styles.disabledAction
+                    ]}
+                    onPress={() => markAsRead(item.id)}
+                    disabled={item.isRead}
+                    accessibilityRole='button'
+                    accessibilityLabel='Mark notification as read'
+                >
+                    <Ionicons
+                        name="checkmark-done-outline"
+                        size={24}
+                        color="white"
+                    />
+
+                    <Text style={styles.deleteButtonText}>
+                        Mark as Read
+                    </Text>
+                </Pressable>
+
+                <Pressable
+                    style={styles.deleteButton}
+                    onPress={() => deleteNotifications(item.id)}
+                    accessibilityRole='button'
+                    accessibilityLabel='Delete notification'
+                >
+                    <Ionicons
+                        name="trash-outline"
+                        size={26}
+                        color="white"
+                    />
+
+                    <Text style={styles.deleteButtonText}>Delete</Text>
+                </Pressable>
+            </View>
         );
     };
 
@@ -325,7 +349,7 @@ export default function NotificationScreen({ navigation }){
         return (
             <Swipeable
                 renderRightActions={() =>
-                    renderRightActions(item.id)
+                    renderRightActions(item)
                 }
                 overshootRight={false}
             >
@@ -664,4 +688,44 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: 'white',
   },
+
+  // Container for both swipe actions
+    swipeActionsContainer: {
+        flexDirection: 'row',
+        marginBottom: 15,
+        borderRadius: 12,
+        overflow: 'hidden',
+    },
+
+    // Blue mark as read button
+    markReadButton: {
+        width: 95,
+        minHeight: 85,
+        backgroundColor: '#3978d7',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+
+    // Red delete button
+    deleteButton: {
+        width: 90,
+        minHeight: 85,
+        backgroundColor: '#e53835',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+
+    // Shared action text
+    actionButtonText: {
+        color: 'white',
+        fontSize: 11,
+        fontWeight: '600',
+        marginTop: 4,
+        textAlign: 'center',
+    },
+
+    // Slightly dim the mark-as-read action if already read
+    disabledAction: {
+        opacity: 0.45,
+    },
 });
