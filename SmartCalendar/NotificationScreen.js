@@ -534,16 +534,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
 
-    //tight shadow
+    // Soft floating shadow
     shadowColor: '#000',
     shadowOffset: {
         width: 0,
-        height: 2,
+        height: 3,
     },
-    shadowOpacity: .12,
-    shadowRadius: 2,
-
-    elevation: 4,
+    shadowOpacity: 0.10,
+    shadowRadius: 6,
+    elevation: 3,
 
     overflow: 'visible',
   },
