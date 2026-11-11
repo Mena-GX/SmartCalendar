@@ -600,14 +600,95 @@ def invite_group_member(group_id):
 @auth_required
 def list_group_invitations(group_id):
     """List pending invitations for a specific group (admins only)."""
-    return {"message": "Not yet Implemented"}, 501
+    group, error = load_group(group_id)
+    if error:
+        return error
+
+    if not is_group_admin(group_id, g.current_user.id):
+        return not_admin(group_id, "view its invitations")
+
+    status = request.args.get("status", "pending").lower().strip()
+
+    try:
+        query = (
+            supabase.table("group_invitations")
+            .select(
+                "id, group_id, invited_by, invited_user_id, invited_email, role, status, created_at, updated_at, "
+                "inviter:profiles!invited_by(id, name, username), "
+                "invitee:profiles!invited_user_id(id, name, username)"
+            )
+            .eq("group_id", group_id)
+            .order("created_at", desc=True)
+        )
+        if status != "all":
+            query = query.eq("status", status)
+
+        res = query.execute()
+    except Exception as e:
+        return handle_db_error(e, f"select group invitations for group {group_id}")
+
+    invitations = []
+    for row in res.data or []:
+        invitations.append({
+            "id": row["id"],
+            "group_id": row["group_id"],
+            "role": row["role"],
+            "status": row["status"],
+            "invited_email": row.get("invited_email"),
+            "invited_user_id": row.get("invited_user_id"),
+            "created_at": row.get("created_at"),
+            "updated_at": row.get("updated_at"),
+            "inviter": row.get("inviter") or {},
+            "invitee": row.get("invitee") or {},
+        })
+
+    return {"invitations": invitations}, 200
 
 
 @groups.delete("/<group_id>/invitations/<invitation_id>")
 @auth_required
 def cancel_group_invitation(group_id, invitation_id):
     """Cancel or revoke a pending group invitation (admins only)."""
-    return {"message": "Not yet Implemented"}, 501
+    group, error = load_group(group_id)
+    if error:
+        return error
+
+    if not is_uuid(invitation_id):
+        return invalid_uuid("invitation_id", invitation_id)
+
+    try:
+        invitation = fetch_group_invitation(invitation_id)
+    except Exception as e:
+        return handle_db_error(e, "select group invitation")
+
+    if not invitation or str(invitation.get("group_id")) != str(group_id):
+        return {"error": f"invitation {invitation_id} not found in group {group_id}"}, 404
+
+    is_inviter = str(invitation.get("invited_by")) == str(g.current_user.id)
+    if not (is_group_admin(group_id, g.current_user.id) or is_inviter):
+        return not_admin(group_id, "cancel its invitations")
+
+    if invitation.get("status") != "pending":
+        return {
+            "error": f"invitation {invitation_id} cannot be canceled because its status is '{invitation.get('status')}'"
+        }, 400
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    try:
+        supabase.table("group_invitations").update({
+            "status": "canceled",
+            "updated_at": now_iso,
+        }).eq("id", invitation_id).execute()
+    except Exception as e:
+        return handle_db_error(e, f"cancel group invitation {invitation_id}")
+
+    # Clean up any pending in-app notification sent to the invitee
+    try:
+        supabase.table("notifications").delete().eq("type", "group_invite_received").eq("group_id", group_id).filter("data->>invitation_id", "eq", invitation_id).execute()
+    except Exception as e:
+        logger.warning("Failed to clean up notification for canceled invitation %s: %s", invitation_id, e)
+
+    return {"message": "Invitation canceled successfully"}, 200
 
 
 @groups.get("/invitations")
