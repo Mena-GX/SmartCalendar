@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 import logging
 import os
-
 from flask import Blueprint, request, g
 from helpers import (
     supabase,

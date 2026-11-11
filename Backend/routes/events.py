@@ -7,7 +7,6 @@ from helpers import (
     is_uuid,
     invalid_uuid,
     accessible_calendar_ids,
-    owns_calendar,
     can_access_calendar,
     fetch_accessible_calendar,
     is_group_member,

@@ -7,8 +7,6 @@ from icalendar import Calendar
 from helpers import (
     supabase,
     auth_required,
-    get_personal_calendar_id,
-    is_uuid,
     fetch_owned_calendar,
     accessible_calendar_ids,
     PRIVACY_LEVELS,

@@ -1,6 +1,5 @@
 import logging
 import os
-
 from flask import Blueprint, request, g
 from helpers import supabase, auth_required, new_auth_client, handle_db_error, hand_off_admin_groups
 

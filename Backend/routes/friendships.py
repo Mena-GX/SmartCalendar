@@ -1,5 +1,4 @@
 import logging
-
 from flask import Blueprint, request, g
 from helpers import supabase, auth_required, is_uuid, fetch_friendship, handle_db_error, dispatch_notification
 
