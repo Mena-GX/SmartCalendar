@@ -30,6 +30,14 @@ def notify_friendship(recipient_id, accepted, friendship_id):
     except Exception as e:
         logger.warning("Failed to notify %s about friendship %s: %s", recipient_id, friendship_id, e)
 
+
+def clear_request_notification(friendship_id):
+    """Remove the friend request notification once the request is declined or gone."""
+    try:
+        supabase.table("notifications").delete().eq("type", "friend_request_received").filter("data->>friendship_id", "eq", str(friendship_id)).execute()
+    except Exception as e:
+        logger.warning("Failed to clean up request notification for friendship %s: %s", friendship_id, e)
+
 @friendships.get('/')
 @auth_required
 def get_friends():
@@ -237,6 +245,8 @@ def respond_to_friend_request(friendship_id):
 
     if accept_or_deny:
         notify_friendship(friendship["sender_id"], True, friendship_id)
+    else:
+        clear_request_notification(friendship_id)
 
     return {
         "friendship": res.data[0] if res.data else {**friendship, "status": status_string},
@@ -287,6 +297,9 @@ def remove_friendship(friendship_id):
         supabase.table("friendships").delete().eq("id", friendship_id).execute()
     except Exception as e:
         return handle_db_error(e, "delete friendship")
+
+    if friendship.get("status") == "pending":
+        clear_request_notification(friendship_id)
 
     return {"message": "Friendship deleted successfully"}, 200
 

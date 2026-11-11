@@ -783,6 +783,12 @@ def respond_to_group_invitation(invitation_id):
     except Exception as e:
         return handle_db_error(e, f"update group invitation {invitation_id}")
 
+    # an answered invite left in the feed would keep showing accept/decline
+    try:
+        supabase.table("notifications").delete().eq("type", "group_invite_received").eq("group_id", group_id).filter("data->>invitation_id", "eq", invitation_id).execute()
+    except Exception as e:
+        logger.warning("Failed to clean up notification for answered invitation %s: %s", invitation_id, e)
+
     body = {"message": f"Invitation {status}"}
     if accepted:
         body["member"] = member
