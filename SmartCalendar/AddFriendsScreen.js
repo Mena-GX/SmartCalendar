@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View, StyleSheet, Text, TextInput, Pressable, Image, FlatList } from "react-native";
+import { useState, useEffect } from "react";
+import { View, StyleSheet, Text, TextInput, Pressable, Image, FlatList, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFriends } from "./FriendsContext";
 import { useAuth } from "./AuthContext";
@@ -12,9 +12,32 @@ export default function AddFriendsScreen(){
     const { friends, addFriend, sentRequestIds } = useFriends();
     const [showConfirmation, setShowConfirmation] = useState(false);
     const [confirmationMessage, setConfirmationMessage] = useState("");
+    const [showInvitePrompt, setShowInvitePrompt] = useState(false);
+    const [inviteEmail, setInviteEmail] = useState('');
+    const [emailError, setEmailError] = useState('');
 
     const { user } = useAuth();
     const { results, loading, error } = useUserSearch(searchUsername);
+
+    useEffect(() => {
+        const query = searchUsername.trim();
+
+        if(
+            !query ||
+            loading ||
+            error ||
+            results.length > 0
+        ){
+            setShowInvitePrompt(false);
+            return;
+        }
+
+        const timer = setTimeout(() => {
+            setShowInvitePrompt(true);
+        }, 2000);
+
+        return () => clearTimeout(timer);
+    }, [searchUsername, results, loading, error]);
 
     //show all matching users, even those already friended
     const filteredUsers = results.map((person) => ({
@@ -49,6 +72,27 @@ export default function AddFriendsScreen(){
             setShowConfirmation(false);
         }, 2000);
     };
+
+    const handleIniteByEmail = () => {
+        const email = inviteEmail.trim();
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if(!email){
+            setEmailError('Please enter an email address.')
+            return;
+        }
+
+        if(!emailRegex.test(email)){
+            setEmailError('Please enter a valid email address.');
+            return;
+        }
+
+        Alert.alert(
+            'Email Invitation',
+            'Email invitations are not connected yet.'
+        )
+    }
 
     const renderUser = ({ item }) => {
         const isAdded =
@@ -153,6 +197,88 @@ export default function AddFriendsScreen(){
                     </Text>
                 }
             />
+
+            {showInvitePrompt && (
+                <View style={styles.popupOverlay}>
+                    <View style={styles.invitePopup}>
+                        <Pressable
+                            style={styles.closePopup}
+                            onPress={() => setShowInvitePrompt(false)}
+                            hitSlop={10}
+                        >
+                            <Ionicons
+                                name="close"
+                                size={23}
+                                color="#888"
+                            />
+                        </Pressable>
+
+                        <View style={styles.inviteIcon}>
+                            <Ionicons
+                                name="mail-outline"
+                                size={30}
+                                color="#2878d0"
+                            />
+                        </View>
+
+                        <Text style={styles.popupTitle}>
+                            Can't find your friend?
+                        </Text>
+
+                        <Text style={styles.popupDescription}>
+                            They might not have a SmartCalendar account yet.
+                            Would you like to invite them by email?
+                        </Text>
+
+                        <TextInput
+                            style={[
+                                styles.emailInput,
+                                emailError && styles.emailInputError
+                            ]}
+                            placeholder="Enter email address..."
+                            placeholderTextColor="#999"
+                            value={inviteEmail}
+                            onChangeText={(text) => {
+                                setInviteEmail(text);
+                                setEmailError('')
+                            }}
+                            keyboardType="email-address"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                        />
+
+                        {emailError ? (
+                            <Text style={styles.emailErrorText}>
+                                {emailError}
+                            </Text>
+                        ): null}
+
+                        <Pressable
+                            style={styles.inviteButton}
+                            onPress={handleIniteByEmail}
+                        >
+                            <Ionicons
+                                name="mail"
+                                size={18}
+                                color="#fff"
+                            />
+
+                            <Text style={styles.inviteButtonText}>
+                                Send Invite
+                            </Text>
+                        </Pressable>
+
+                        <Pressable
+                            onPress={() => setShowInvitePrompt(false)}
+                            style={styles.cancelButton}
+                        >
+                            <Text style={styles.cancelButtonText}>
+                                Maybe Later
+                            </Text>
+                        </Pressable>
+                    </View>
+                </View>
+            )}
 
             {showConfirmation && (
                 <View
@@ -303,5 +429,121 @@ const styles = StyleSheet.create({
         fontSize: 15,
         fontWeight: '600',
         marginLeft: 9,
+    },
+
+    // Email invitation popup
+    popupOverlay: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(0, 0, 0, 0.4)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 25,
+        zIndex: 10,
+    },
+
+    invitePopup: {
+        width: '100%',
+        backgroundColor: '#fff',
+        borderRadius: 20,
+        padding: 25,
+        alignItems: 'center',
+        elevation: 8,
+        shadowColor: '#000',
+        shadowOffset: {
+            width: 0,
+            height: 4
+        },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+    },
+
+    closePopup: {
+        position: 'absolute',
+        top: 15,
+        right: 15,
+        padding: 3,
+    },
+
+    inviteIcon: {
+        width: 60,
+        height: 60,
+        borderRadius: 30,
+        backgroundColor: '#eaf3ff',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 15,
+        marginTop: 5,
+    },
+
+    popupTitle: {
+        fontSize: 21,
+        fontWeight: 'bold',
+        color: '#222',
+        textAlign: 'center',
+        marginBottom: 10,
+    },
+
+    popupDescription: {
+        fontSize: 14,
+        color: '#777',
+        textAlign: 'center',
+        lineHeight: 21,
+        marginBottom: 20,
+    },
+
+    emailInput: {
+        width: '100%',
+        height: 48,
+        backgroundColor: '#f2f3f5',
+        borderRadius: 10,
+        paddingHorizontal: 14,
+        fontSize: 15,
+        color: '#222',
+        borderWidth: 1,
+        borderColor: '#e5e5e5',
+    },
+
+    emailInputError: {
+        borderColor: '#e05252',
+    },
+
+    emailErrorText: {
+        color: '#e05252',
+        fontSize: 12,
+        alignSelf: 'flex-start',
+        marginTop: 6,
+    },
+
+    inviteButton: {
+        width: '100%',
+        height: 48,
+        backgroundColor: '#2878d0',
+        borderRadius: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginTop: 18,
+        gap: 9,
+    },
+
+    inviteButtonText: {
+        color: '#fff',
+        fontSize: 15,
+        fontWeight: '600',
+    },
+
+    cancelButton: {
+        marginTop: 15,
+        padding: 5,
+    },
+
+    cancelButtonText: {
+        color: '#888',
+        fontSize: 14,
+        fontWeight: '500',
     },
 });
