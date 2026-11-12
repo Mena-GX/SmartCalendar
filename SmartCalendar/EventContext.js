@@ -171,6 +171,50 @@ export function EventProvider({ children }) {
     return newEvent;
   };
 
+  // Add multiple events (used for recurring events).
+  const addEvents = async (newEvents) => {
+    if (!Array.isArray(newEvents) || newEvents.length === 0) {
+      throw new Error('No events were provided.');
+    }
+
+    if (!user) {
+      // Guest mode: save all occurrences in one operation.
+      return updateGuestStorage((previousEvents) => {
+        const createdEvents = newEvents.map((event) => ({
+          ...event,
+          id: `guest-${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 8)}`,
+        }));
+
+        return {
+          nextEvents: [...previousEvents, ...createdEvents],
+          result: createdEvents,
+        };
+      });
+    }
+
+    // Signed-in mode: create occurrences using the existing API.
+    const createdEvents = [];
+
+    try {
+      for (const event of newEvents) {
+        const data = await apiFetch('/events/', {
+          method: 'POST',
+          body: toApiEvent(event),
+        });
+
+        createdEvents.push(fromApiEvent(data.event));
+      }
+    } finally {
+      // Refresh even if only some requests succeeded.
+      await refreshEvents();
+    }
+
+    return createdEvents;
+  };
+
+
   // Update an existing event.
   const updateEvent = async (eventId, updatedDetails) => {
     if (!user) {
@@ -246,6 +290,155 @@ export function EventProvider({ children }) {
     );
   };
 
+
+  // Move a date forward or backward by a number of days.
+  const shiftDate = (dateString, days) => {
+    const value = new Date(`${dateString}T12:00:00Z`);
+
+    value.setUTCDate(value.getUTCDate() + days);
+
+    return value.toISOString().slice(0, 10);
+  };
+
+  // Find the number of days between two dates.
+  const getDayDifference = (fromDate, toDate) => {
+    const from = Date.parse(`${fromDate}T12:00:00Z`);
+    const to = Date.parse(`${toDate}T12:00:00Z`);
+
+    return Math.round((to - from) / 86400000);
+  };
+
+  // Edit one, future, or all occurrences in a recurring series.
+  const updateRecurringEvents = async (
+    eventId,
+    updatedDetails,
+    scope = 'this'
+  ) => {
+    if (!['this', 'future', 'all'].includes(scope)) {
+      throw new Error('Invalid recurrence scope.');
+    }
+
+    if (user) {
+      throw new Error(
+        'Series editing requires backend recurrence support.'
+      );
+    }
+
+    return updateGuestStorage((previousEvents) => {
+      const selected = previousEvents.find(
+        (event) => String(event.id) === String(eventId)
+      );
+
+      if (!selected?.recurrenceId) {
+        throw new Error('Recurring event not found.');
+      }
+
+      const originalDate = selected.date;
+      const changedDate = updatedDetails.date || originalDate;
+
+      const dayDifference = getDayDifference(
+        originalDate,
+        changedDate
+      );
+
+      let updatedCount = 0;
+
+      const nextEvents = previousEvents.map((event) => {
+        if (event.recurrenceId !== selected.recurrenceId) {
+          return event;
+        }
+
+        const isSelected =
+          String(event.id) === String(eventId);
+
+        const isFuture =
+          event.date > originalDate ||
+          (event.date === originalDate &&
+            event.recurrenceIndex >= selected.recurrenceIndex);
+
+        const shouldUpdate =
+          scope === 'all' ||
+          (scope === 'future' && isFuture) ||
+          (scope === 'this' && isSelected);
+
+        if (!shouldUpdate) return event;
+
+        updatedCount++;
+
+        return {
+          ...event,
+          ...updatedDetails,
+
+          // Keep every occurrence's unique ID.
+          id: event.id,
+
+          // Keep the individual dates relative to each other.
+          date: shiftDate(event.date, dayDifference),
+
+          // Keep occurrences connected to their original series.
+          recurrenceId: event.recurrenceId,
+          recurrenceIndex: event.recurrenceIndex,
+        };
+      });
+
+      return {
+        nextEvents,
+        result: updatedCount,
+      };
+    });
+  };
+
+  // Delete one, future, or all recurring occurrences.
+  const deleteRecurringEvents = async (
+    eventId,
+    scope = 'this'
+  ) => {
+    if (!['this', 'future', 'all'].includes(scope)) {
+      throw new Error('Invalid recurrence scope.');
+    }
+
+    if (user) {
+      throw new Error(
+        'Series deletion requires backend recurrence support.'
+      );
+    }
+
+    return updateGuestStorage((previousEvents) => {
+      const selected = previousEvents.find(
+        (event) => String(event.id) === String(eventId)
+      );
+
+      if (!selected?.recurrenceId) {
+        throw new Error('Recurring event not found.');
+      }
+
+      const nextEvents = previousEvents.filter((event) => {
+        if (event.recurrenceId !== selected.recurrenceId) {
+          return true;
+        }
+
+        if (scope === 'all') return false;
+
+        if (scope === 'this') {
+          return String(event.id) !== String(eventId);
+        }
+
+        // Future includes the selected occurrence.
+        return !(
+          event.date > selected.date ||
+          (event.date === selected.date &&
+            event.recurrenceIndex >= selected.recurrenceIndex)
+        );
+      });
+
+      return {
+        nextEvents,
+        result: previousEvents.length - nextEvents.length,
+      };
+    });
+  };
+
+
   // Retrieve events for a selected date.
   const getEventsByDate = (date) => {
     return events.filter((event) => event.date === date);
@@ -254,12 +447,15 @@ export function EventProvider({ children }) {
   return (
     <EventContext.Provider
       value={{
-        events,
-        addEvent,
-        updateEvent,
-        deleteEvent,
-        getEventsByDate,
-        refreshEvents,
+          events,
+          addEvent,
+          addEvents,
+          updateEvent,
+          updateRecurringEvents,
+          deleteEvent,
+          deleteRecurringEvents,
+          getEventsByDate,
+          refreshEvents,
       }}
     >
       {children}
