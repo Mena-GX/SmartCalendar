@@ -404,6 +404,8 @@ def sanitize_event_for_viewer(event: Dict[str, Any], viewer_id: str) -> Optional
         "color": event.get("color", "#808080"),
         "privacy_level": effective_privacy,
         "is_restricted": effective_privacy != "details",
+        "recurrence_id": event.get("recurrence_id"),
+        "repeat_mode": event.get("repeat_mode", "none"),
         "calendars": {
             "name": calendar.get("name", "Calendar"),
             "user_id": owner_id,
@@ -417,6 +419,9 @@ def sanitize_event_for_viewer(event: Dict[str, Any], viewer_id: str) -> Optional
         sanitized["category"] = event.get("category")
         sanitized["location_name"] = event.get("location_name")
         sanitized["priority"] = event.get("priority", "normal")
+        sanitized["recurrence_index"] = event.get("recurrence_index")
+        sanitized["recurrence_settings"] = event.get("recurrence_settings")
+        sanitized["recurrence_start_date"] = event.get("recurrence_start_date")
     elif effective_privacy == "category":
         category_name = event.get("category") or "General"
         sanitized["title"] = category_name

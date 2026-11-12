@@ -194,17 +194,17 @@ export function EventProvider({ children }) {
       });
     }
 
-    // Signed-in mode: create occurrences using the existing API.
-    const createdEvents = [];
+    // Signed-in mode: batch create occurrences using POST /events/
+    let createdEvents = [];
 
     try {
-      for (const event of newEvents) {
-        const data = await apiFetch('/events/', {
-          method: 'POST',
-          body: toApiEvent(event),
-        });
+      const data = await apiFetch('/events/', {
+        method: 'POST',
+        body: newEvents.map(toApiEvent),
+      });
 
-        createdEvents.push(fromApiEvent(data.event));
+      if (data?.events) {
+        createdEvents = data.events.map(fromApiEvent);
       }
     } finally {
       // Refresh even if only some requests succeeded.
@@ -319,9 +319,12 @@ export function EventProvider({ children }) {
     }
 
     if (user) {
-      throw new Error(
-        'Series editing requires backend recurrence support.'
-      );
+      const data = await apiFetch(`/events/${eventId}?scope=${scope}`, {
+        method: 'PUT',
+        body: toApiEvent(updatedDetails),
+      });
+      await refreshEvents();
+      return data?.updated_count || 1;
     }
 
     return updateGuestStorage((previousEvents) => {
@@ -398,9 +401,11 @@ export function EventProvider({ children }) {
     }
 
     if (user) {
-      throw new Error(
-        'Series deletion requires backend recurrence support.'
-      );
+      await apiFetch(`/events/${eventId}?scope=${scope}`, {
+        method: 'DELETE',
+      });
+      await refreshEvents();
+      return 1;
     }
 
     return updateGuestStorage((previousEvents) => {

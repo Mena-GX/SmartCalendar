@@ -34,6 +34,11 @@ EDITABLE_FIELDS = (
     "calendar_id",
     "category",
     "privacy_level",
+    "recurrence_id",
+    "recurrence_index",
+    "repeat_mode",
+    "recurrence_settings",
+    "recurrence_start_date",
 )
 
 
@@ -258,52 +263,88 @@ def get_event(event_id):
 @events.post('/')
 @auth_required
 def create_event():
-    data = request.get_json(silent=True)
-    if not data:
+    raw_data = request.get_json(silent=True)
+    if not raw_data:
         return {"error": "Missing request body"}, 400
 
     user_id = g.current_user.id
-    event = {field: data.get(field) for field in EDITABLE_FIELDS if field in data}
-    error = validate_event(event)
-    if error:
-        return {"error": error}, 400
+    personal_cal_id = None
 
-    if event.get("calendar_id"):
-        if not can_access_calendar(event["calendar_id"], user_id):
-            return {"error": "Calendar not found or permission denied"}, 404
+    # Support both single event dict and list of events (batch/recurring)
+    is_batch = False
+    if isinstance(raw_data, list):
+        items = raw_data
+        is_batch = True
+    elif isinstance(raw_data, dict) and isinstance(raw_data.get("events"), list):
+        items = raw_data["events"]
+        is_batch = True
     else:
-        event["calendar_id"] = get_personal_calendar_id(user_id)
+        items = [raw_data]
+
+    if not items:
+        return {"error": "No event data provided"}, 400
+
+    prepared_events = []
+    calendar_access_cache = {}
+
+    for item in items:
+        if not isinstance(item, dict):
+            return {"error": "Event item must be an object"}, 400
+
+        event = {field: item.get(field) for field in EDITABLE_FIELDS if field in item}
+        error = validate_event(event)
+        if error:
+            return {"error": error}, 400
+
+        cal_id = event.get("calendar_id")
+        if cal_id:
+            if cal_id not in calendar_access_cache:
+                calendar_access_cache[cal_id] = can_access_calendar(cal_id, user_id)
+            if not calendar_access_cache[cal_id]:
+                return {"error": "Calendar not found or permission denied"}, 404
+        else:
+            if not personal_cal_id:
+                personal_cal_id = get_personal_calendar_id(user_id)
+            event["calendar_id"] = personal_cal_id
+
+        prepared_events.append(event)
 
     try:
-        created = supabase.table("events").insert(event).execute()
+        created = supabase.table("events").insert(prepared_events).execute()
     except Exception as e:
         return handle_db_error(e)
-    created_id = created.data[0]["id"]
-    event_obj = fetch_accessible_event(created_id, user_id) or created.data[0]
 
-    # Notify group members if event was created on a group calendar
-    group_id = None
-    cal_info = event_obj.get("calendars") if isinstance(event_obj, dict) else None
-    if isinstance(cal_info, dict):
-        group_id = cal_info.get("group_id")
-    if not group_id and event.get("calendar_id"):
-        try:
-            cal_row = supabase.table("calendars").select("group_id").eq("id", event["calendar_id"]).limit(1).execute()
-            if cal_row.data:
-                group_id = cal_row.data[0].get("group_id")
-        except Exception:
-            pass
+    if not created.data:
+        return {"error": "Failed to create event(s)"}, 500
 
-    if group_id:
+    created_events = created.data
+
+    # Group calendar notification (sent once per group even if multiple recurring occurrences created)
+    group_ids_to_notify = set()
+    for ev in created_events:
+        cal_id = ev.get("calendar_id")
+        if cal_id:
+            try:
+                cal_row = supabase.table("calendars").select("group_id").eq("id", cal_id).limit(1).execute()
+                if cal_row.data and cal_row.data[0].get("group_id"):
+                    group_ids_to_notify.add((cal_row.data[0]["group_id"], cal_id, ev.get("title")))
+            except Exception:
+                pass
+
+    for grp_id, cal_id, title_text in group_ids_to_notify:
         notify_group_event(
-            group_id=group_id,
-            event_id=created_id,
-            event_title=event_obj.get("title") if isinstance(event_obj, dict) else event.get("title"),
+            group_id=grp_id,
+            event_id=created_events[0]["id"],
+            event_title=title_text,
             notification_type="group_event_added",
-            calendar_id=event.get("calendar_id"),
+            calendar_id=cal_id,
         )
 
-    return {"event": event_obj}, 201
+    if is_batch:
+        return {"events": created_events}, 201
+    else:
+        event_obj = fetch_accessible_event(created_events[0]["id"], user_id) or created_events[0]
+        return {"event": event_obj}, 201
 
 
 @events.put('/<event_id>')
@@ -334,11 +375,64 @@ def edit_event(event_id):
     if "calendar_id" in changes and not can_access_calendar(changes["calendar_id"], user_id):
         return {"error": "Calendar not found or permission denied"}, 404
 
-    if changes:
+    scope = (request.args.get("scope") or data.get("scope") or "this").lower()
+    recurrence_id = existing.get("recurrence_id")
+    updated_count = 1
+
+    if recurrence_id and scope in ("future", "all"):
+        # Recurring series update
         try:
-            supabase.table("events").update(changes).eq("id", event_id).execute()
+            series_query = supabase.table("events").select("id, start_time, end_time").eq("recurrence_id", recurrence_id)
+            if scope == "future":
+                series_query = series_query.gte("start_time", existing["start_time"])
+            series_res = series_query.execute()
+            occurrences = series_res.data or []
         except Exception as e:
-            return handle_db_error(e)
+            return handle_db_error(e, "fetch recurring series")
+
+        # Calculate time shift if start_time changed
+        time_delta = None
+        new_duration = None
+        if "start_time" in changes:
+            old_start = parse_time(existing["start_time"])
+            new_start = parse_time(changes["start_time"])
+            if old_start and new_start:
+                time_delta = new_start - old_start
+
+        if "end_time" in changes and "start_time" in changes:
+            new_s = parse_time(changes["start_time"])
+            new_e = parse_time(changes["end_time"])
+            if new_s and new_e:
+                new_duration = new_e - new_s
+
+        # Apply updates to all occurrences in scope
+        for occ in occurrences:
+            occ_changes = dict(changes)
+            if time_delta is not None and occ["id"] != event_id:
+                occ_old_start = parse_time(occ["start_time"])
+                if occ_old_start:
+                    occ_new_start = occ_old_start + time_delta
+                    occ_changes["start_time"] = occ_new_start.isoformat()
+                    if new_duration is not None:
+                        occ_changes["end_time"] = (occ_new_start + new_duration).isoformat()
+                    elif occ.get("end_time"):
+                        occ_old_end = parse_time(occ["end_time"])
+                        if occ_old_end:
+                            occ_changes["end_time"] = (occ_old_end + time_delta).isoformat()
+
+            try:
+                supabase.table("events").update(occ_changes).eq("id", occ["id"]).execute()
+            except Exception as e:
+                logger.warning("Failed to update series event %s: %s", occ["id"], e)
+
+        updated_count = len(occurrences)
+    else:
+        # Single event update (scope == "this" or non-recurring)
+        if changes:
+            try:
+                supabase.table("events").update(changes).eq("id", event_id).execute()
+            except Exception as e:
+                return handle_db_error(e)
 
     updated_event = fetch_accessible_event(event_id, user_id) or existing
 
@@ -354,7 +448,7 @@ def edit_event(event_id):
             calendar_id=updated_event.get("calendar_id") or existing.get("calendar_id"),
         )
 
-    return {"event": updated_event}, 200
+    return {"event": updated_event, "updated_count": updated_count}, 200
 
 
 @events.delete('/<event_id>')
@@ -374,8 +468,16 @@ def delete_event(event_id):
     if not (is_owner or is_admin):
         return {"error": "Permission denied: only the event owner can delete this event"}, 403
 
+    scope = request.args.get("scope", "this").lower()
+    recurrence_id = existing.get("recurrence_id")
+
     try:
-        supabase.table("events").delete().eq("id", event_id).execute()
+        if recurrence_id and scope == "all":
+            supabase.table("events").delete().eq("recurrence_id", recurrence_id).execute()
+        elif recurrence_id and scope == "future":
+            supabase.table("events").delete().eq("recurrence_id", recurrence_id).gte("start_time", existing["start_time"]).execute()
+        else:
+            supabase.table("events").delete().eq("id", event_id).execute()
     except Exception as e:
         return handle_db_error(e)
 
