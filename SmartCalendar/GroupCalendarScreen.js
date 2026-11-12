@@ -412,22 +412,6 @@ export default function GroupCalendarScreen({navigation, route}){
                 </Pressable>
             )}
 
-            {/* Import Calendar button */}
-            <Pressable
-                style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    padding: 12,
-                    gap: 8,
-                }}
-                onPress={() => setShowImportModal(true)}
-            >
-                <Ionicons name="calendar-outline" size={20} color="#4F46E5" />
-                <Text style={{ color: '#4F46E5', fontWeight: '600' }}>
-                    Import Calendar
-                </Text>
-            </Pressable>
-
             {calendarView === 'month' ? (
             <View style={styles.calendar}>
 
@@ -797,14 +781,12 @@ export default function GroupCalendarScreen({navigation, route}){
                         style={[
                             styles.sidebarPanel,
                             {
-                                paddingTop: Platform.OS === 'ios'
-                                    ? insets.top + 125
-                                    : 20,
+                                paddingTop: insets.top + 32,
                             },
                         ]}
                     >
                         <View style={styles.sidebarHeader}>
-                            <View>
+                           <View style={{ transform: [{ translateY: 10 }] }}>
                                 <Text style={styles.sidebarTitle}>
                                     Group Members
                                 </Text>
@@ -815,7 +797,7 @@ export default function GroupCalendarScreen({navigation, route}){
 
                             <Pressable
                                 onPress={() => setShowMemberSidebar(false)}
-                                style={{ transform: [{ translateY: -12 }] }}
+                                style={{ transform: [{ translateY: 0 }] }}
                             >
                                 <Ionicons name="close" size={24} color="#333" />
                             </Pressable>
@@ -1041,7 +1023,24 @@ export default function GroupCalendarScreen({navigation, route}){
                             </Pressable>
                         )}
 
-
+                        {/* Import Calendar button inside sidebar */}
+                        <Pressable
+                            style={styles.sidebarTestButton}
+                            onPress={() => {
+                                setShowMemberSidebar(false);
+                                setShowImportModal(true);
+                            }}
+                        >
+                            <Ionicons
+                                name="calendar-outline"
+                                size={20}
+                                color="#4F46E5"
+                            />
+                            <Text style={styles.sidebarTestText}>
+                                Import Calendar
+                            </Text>
+                        </Pressable>
+                        
                         {/* Temporary guest-mode test member button */}
                         {__DEV__ && !user && (
                             <Pressable
