@@ -8,7 +8,7 @@ import { inviteUserByEmailApi } from "./api";
 
 const defaultProfilePicture = require('./default_profile_image.png');
 
-export default function AddFriendsScreen(){
+export default function AddFriendsScreen({navigation}){
     const [searchUsername, setSearchUsername] = useState('');
     const { friends, addFriend, sentRequestIds } = useFriends();
     const [showConfirmation, setShowConfirmation] = useState(false);
@@ -147,6 +147,20 @@ export default function AddFriendsScreen(){
     
     return (
         <View style={styles.container}>
+            <Pressable
+                style={styles.backButton}
+                onPress={() => navigation.goBack()}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+                hitSlop={10}
+            >
+                <Ionicons
+                    name="arrow-back"
+                    size={26}
+                    color="#222"
+                />
+            </Pressable>
+
             <Text style={styles.title}>Add Friends</Text>
 
             <Text style={styles.subtitle}>
@@ -555,5 +569,13 @@ const styles = StyleSheet.create({
         color: '#888',
         fontSize: 14,
         fontWeight: '500',
+    },
+
+    backButton: {
+        position: 'absolute',
+        top: 25,
+        left: 20,
+        zIndex: 5,
+        padding: 5,
     },
 });
