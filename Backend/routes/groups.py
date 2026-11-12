@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 import logging
-import os
 from flask import Blueprint, request, g
 from helpers import (
     supabase,
@@ -15,6 +14,7 @@ from helpers import (
     fetch_group_invitation,
     handle_db_error,
     dispatch_notification,
+    EXPO_REDIRECT_URL
 )
 
 logger = logging.getLogger("smart_calendar.groups")
@@ -574,7 +574,6 @@ def invite_group_member(group_id):
         logger.warning("Failed to insert app_invitation for %s: %s", email, e)
 
     # Send Supabase invite email with deep link redirect
-    redirect_target = os.getenv("EXPO_REDIRECT_URL", "smartcalendar://auth/callback")
     inviter_name = None
     if g.current_user.user_metadata:
         inviter_name = g.current_user.user_metadata.get("name")
@@ -587,7 +586,7 @@ def invite_group_member(group_id):
                     "inviter_name": inviter_name or "A friend",
                     "group_name": group["name"],
                 },
-                "redirect_to": redirect_target
+                "redirect_to": EXPO_REDIRECT_URL
             }
         )
     except Exception as e:

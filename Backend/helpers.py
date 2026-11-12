@@ -10,12 +10,14 @@ from flask import request, g
 import httpx
 from supabase import Client, ClientOptions, create_client, PostgrestAPIError, AuthApiError
 
-load_dotenv()
+load_dotenv(override=True)
 
 logger = logging.getLogger("smart_calendar.helpers")
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_SECRET_KEY = os.getenv("SUPABASE_SECRET_KEY")
+
+EXPO_REDIRECT_URL = os.getenv("EXPO_REDIRECT_URL") or "smartcalendar://auth/callback"
 
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_SECRET_KEY)
 

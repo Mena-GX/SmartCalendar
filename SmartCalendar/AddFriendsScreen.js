@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFriends } from "./FriendsContext";
 import { useAuth } from "./AuthContext";
 import { useUserSearch } from "./UserSearch";
+import { inviteUserByEmailApi } from "./api";
 
 const defaultProfilePicture = require('./default_profile_image.png');
 
@@ -73,13 +74,13 @@ export default function AddFriendsScreen(){
         }, 2000);
     };
 
-    const handleIniteByEmail = () => {
+    const handleIniteByEmail = async () => {
         const email = inviteEmail.trim();
 
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
         if(!email){
-            setEmailError('Please enter an email address.')
+            setEmailError('Please enter an email address.');
             return;
         }
 
@@ -88,11 +89,20 @@ export default function AddFriendsScreen(){
             return;
         }
 
-        Alert.alert(
-            'Email Invitation',
-            'Email invitations are not connected yet.'
-        )
-    }
+        try {
+            await inviteUserByEmailApi(email);
+            setShowInvitePrompt(false);
+            setInviteEmail('');
+            setEmailError('');
+            setConfirmationMessage(`Invite sent to ${email}!`);
+            setShowConfirmation(true);
+            setTimeout(() => {
+                setShowConfirmation(false);
+            }, 2500);
+        } catch (error) {
+            setEmailError(error.message || 'Could not send invitation.');
+        }
+    };
 
     const renderUser = ({ item }) => {
         const isAdded =

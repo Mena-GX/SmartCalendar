@@ -499,3 +499,10 @@ export async function sendTestNotificationApi(payload = {}) {
     body: payload,
   });
 }
+
+export async function inviteUserByEmailApi(email) {
+  return await apiFetch('/auth/invite', {
+    method: 'POST',
+    body: { email },
+  });
+}
