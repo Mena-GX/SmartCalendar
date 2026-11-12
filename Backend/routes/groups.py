@@ -14,8 +14,8 @@ from helpers import (
     fetch_group_invitation,
     handle_db_error,
     dispatch_notification,
-    EXPO_REDIRECT_URL
 )
+from email_service import send_group_invite_email
 
 logger = logging.getLogger("smart_calendar.groups")
 
@@ -573,24 +573,26 @@ def invite_group_member(group_id):
     except Exception as e:
         logger.warning("Failed to insert app_invitation for %s: %s", email, e)
 
-    # Send Supabase invite email with deep link redirect
+    # Send group invitation email via SMTP
     inviter_name = None
     if g.current_user.user_metadata:
         inviter_name = g.current_user.user_metadata.get("name")
+    if not inviter_name:
+        try:
+            profile_res = supabase.table("profiles").select("name, username").eq("id", g.current_user.id).limit(1).execute()
+            if profile_res.data:
+                inviter_name = profile_res.data[0].get("name") or profile_res.data[0].get("username")
+        except Exception:
+            pass
 
     try:
-        supabase.auth.admin.invite_user_by_email(
-            email,
-            options={
-                "data": {
-                    "inviter_name": inviter_name or "A friend",
-                    "group_name": group["name"],
-                },
-                "redirect_to": EXPO_REDIRECT_URL
-            }
+        send_group_invite_email(
+            to_email=email,
+            inviter_name=inviter_name or "A friend",
+            group_name=group["name"],
         )
     except Exception as e:
-        logger.warning("Failed to send Supabase invite email to %s: %s", email, e)
+        logger.warning("Failed to send SMTP group invite email to %s: %s", email, e)
 
     return {"invitation": invitation, "message": f"Invitation email sent to {email}"}, 201
 

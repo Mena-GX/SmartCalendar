@@ -1,7 +1,8 @@
 import logging
 from datetime import datetime, timezone
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, new_auth_client, handle_db_error, hand_off_admin_groups, EXPO_REDIRECT_URL
+from helpers import supabase, auth_required, new_auth_client, handle_db_error, hand_off_admin_groups
+from email_service import send_invite_email
 
 logger = logging.getLogger("smart_calendar.auth")
 
@@ -235,10 +236,10 @@ def logout():
 @auth_required
 def invite_user():
     """
-    Invite a new user to Smart Calendar by email.
-    Sends a Supabase invite email with a deep link redirecting to the app.
-    If the user was previously invited but has not yet activated their account,
-    resends the invitation.
+    Invite a new user to Smart Calendar by email using Python SMTP.
+    Records the invitation in public.app_invitations and sends a clean invitation email.
+    When the user registers in the app, the database trigger automatically links
+    any pending invitations and notifications to their new account.
     """
     data = request.get_json(silent=True) or request.form or {}
     email = data.get("email")
@@ -250,61 +251,22 @@ def invite_user():
     if email == (g.current_user.email or "").strip().lower():
         return {"error": "You cannot invite yourself"}, 400
 
-    is_resend = False
-    existing_user_id = None
-
-    # Check if a user with this email already has a profile in public.profiles
+    # Check if a user with this email already has a completed account
     try:
         existing = supabase.table("profiles").select("id, username, name").eq("email", email).limit(1).execute()
         if existing.data:
-            existing_user_id = existing.data[0]["id"]
             profile_name = existing.data[0].get("name")
-            # Check with Supabase Auth to see if they are an active registered user vs a pending invited user
-            try:
-                auth_res = supabase.auth.admin.get_user_by_id(existing_user_id)
-                auth_user = auth_res.user if hasattr(auth_res, "user") else auth_res
-
-                # Check if this is an invited user who never finished account onboarding.
-                # When invited, auth_user.invited_at is set and profile name defaults to 'New User'.
-                is_stuck_invitee = bool(getattr(auth_user, "invited_at", None)) and (profile_name in (None, "", "New User"))
-
-                if not is_stuck_invitee:
-                    # An active user who signed up normally or has customized their profile
-                    return {"error": f"A user with email '{email}' already has an active account", "user_id": existing_user_id}, 409
-
-                # If they are a stuck invitee who clicked a previous verification link, Supabase marked
-                # confirmed_at. Supabase GoTrue will reject invite_user_by_email for confirmed users with 422,
-                # so we cleanly reset the incomplete placeholder user so a fresh invite can be dispatched.
-                if getattr(auth_user, "confirmed_at", None) or getattr(auth_user, "email_confirmed_at", None):
-                    try:
-                        # Clear foreign key references on pending invitations before deleting
-                        supabase.table("group_invitations").update({"invited_user_id": None}).eq("invited_user_id", existing_user_id).execute()
-                        supabase.table("event_invitations").update({"invited_user_id": None}).eq("invited_user_id", existing_user_id).execute()
-                        supabase.auth.admin.delete_user(existing_user_id)
-                    except Exception as del_err:
-                        logger.warning("Failed to reset stuck invited user %s: %s", existing_user_id, del_err)
-
-                # Allow resending the invite
-                is_resend = True
-            except Exception as auth_err:
-                logger.warning("Could not check auth status for user %s: %s", existing_user_id, auth_err)
-                return {"error": f"A user with email '{email}' already has an account", "user_id": existing_user_id}, 409
+            if profile_name not in (None, "", "New User"):
+                return {"error": f"A user with email '{email}' already has an active account", "user_id": existing.data[0]["id"]}, 409
     except Exception as e:
         return handle_db_error(e, "check existing profile email")
 
-    # If no profile was found, check if there's an existing app_invitations record
-    if not is_resend:
-        try:
-            pending = supabase.table("app_invitations").select("id").eq("email", email).limit(1).execute()
-            if pending.data:
-                is_resend = True
-        except Exception as e:
-            return handle_db_error(e, "check pending app invitation")
-
     # Track or update app invitation record
+    is_resend = False
     try:
         inv_check = supabase.table("app_invitations").select("id").eq("email", email).limit(1).execute()
         if inv_check.data:
+            is_resend = True
             supabase.table("app_invitations").update({
                 "inviter_id": g.current_user.id,
                 "status": "pending",
@@ -319,7 +281,7 @@ def invite_user():
     except Exception as e:
         logger.warning("Failed to record app_invitation for %s: %s", email, e)
 
-    # Send Supabase invite email with custom metadata and redirect URL
+    # Determine inviter's display name
     inviter_name = None
     if g.current_user.user_metadata:
         inviter_name = g.current_user.user_metadata.get("name")
@@ -331,25 +293,16 @@ def invite_user():
         except Exception:
             pass
 
+    inviter_name = inviter_name or "A friend"
+
+    # Send invitation email via SMTP
     try:
-        supabase.auth.admin.invite_user_by_email(
-            email,
-            options={
-                "data": {
-                    "inviter_name": inviter_name or "A friend",
-                },
-                "redirect_to": EXPO_REDIRECT_URL
-            }
-        )
-    except Exception as e:
-        logger.warning("Failed to dispatch Supabase invite email: %s", e)
-        err_msg = getattr(e, "message", str(e))
-        status = getattr(e, "status", 500)
-        if status == 429 or "security purposes" in err_msg.lower() or "rate" in err_msg.lower():
-            return {"error": "Please wait a moment before resending an invitation to this email"}, 429
-        if status in (400, 422) and "already been registered" in err_msg.lower():
-            return {"error": f"A user with email '{email}' already has an active account"}, 409
-        return {"error": f"Failed to send invite email: {err_msg}"}, status
+        send_invite_email(to_email=email, inviter_name=inviter_name)
+    except ValueError as val_err:
+        return {"error": str(val_err)}, 500
+    except Exception as mail_err:
+        logger.exception("Failed to send SMTP invite to %s: %s", email, mail_err)
+        return {"error": f"Failed to send invite email: {str(mail_err)}"}, 500
 
     msg = f"Invitation email resent to {email}" if is_resend else f"Invitation email sent to {email}"
     return {"message": msg}, 201
