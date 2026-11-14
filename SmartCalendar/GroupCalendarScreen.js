@@ -11,6 +11,26 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from './AuthContext';
 import { useUserSearch } from './UserSearch';
 
+// Lighten event colors so dark text stays readable.
+const getReadableEventColor = (color) => {
+    const hex = /^#?([0-9a-f]{6})$/i.exec(color || '');
+
+    if (!hex) return '#D1D5DB';
+
+    const value = hex[1];
+
+    const red = parseInt(value.slice(0, 2), 16);
+    const green = parseInt(value.slice(2, 4), 16);
+    const blue = parseInt(value.slice(4, 6), 16);
+
+    // Blend original color with white.
+    const lighten = (channel) =>
+        Math.round(channel * 0.35 + 255 * 0.65)
+            .toString(16)
+            .padStart(2, '0');
+
+    return `#${lighten(red)}${lighten(green)}${lighten(blue)}`;
+};
 
 export default function GroupCalendarScreen({navigation, route}){
 
@@ -334,9 +354,11 @@ export default function GroupCalendarScreen({navigation, route}){
                     end: {
                         dateTime: `${event.date}T${event.endTime}:00`,
                     },
-                    color: isGroupEvent
-                    ? groupCalendar?.color || '#808080'
-                    : memberColor,
+                    color: getReadableEventColor(
+                    isGroupEvent
+                        ? groupCalendar?.color || '#808080'
+                        : memberColor
+                    ),
                 };
             });
         }, [
