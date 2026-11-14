@@ -29,13 +29,49 @@ const CalendarContext = createContext(null);
 const STORAGE_KEY = '@SmartCalendar:localData:v1';
 const STALE_TIME_MS = 30000; // 30 seconds cache/cooldown for group and calendar fetches
 
-const generateRandomColor = () => {
-    return(
-        '#' +
-        Math.floor(Math.random() * 16777215)
-            .toString(16)
-            .padStart(6, '0')
+// Calculate the relative luminance of a color
+const getRelativeLuminance = (hex) => {
+    const rgb = hex.match(/[A-Fa-f0-9]{2}/g).map(
+        (value) => parseInt(value, 16) / 255
     );
+
+    const linearRGB = rgb.map((value) =>
+        value <= 0.04045
+            ? value / 12.92
+            : Math.pow((value + 0.055) / 1.055, 2.4)
+    );
+
+    return (
+        0.2126 * linearRGB[0] +
+        0.7152 * linearRGB[1] +
+        0.0722 * linearRGB[2]
+    );
+};
+
+// Generate random colors that are accessible with black text
+const generateRandomColor = () => {
+    const MIN_CONTRAST = 4.5;
+    const BLACK_LUMINANCE = 0;
+
+    let color;
+    let contrast;
+
+    do {
+        color =
+            '#' +
+            Math.floor(Math.random() * 16777215)
+                .toString(16)
+                .padStart(6, '0');
+
+        const luminance = getRelativeLuminance(color);
+
+        contrast =
+            (luminance + 0.05) /
+            (BLACK_LUMINANCE + 0.05);
+
+    } while (contrast < MIN_CONTRAST);
+
+    return color;
 };
 
 // Colors assigned to members when they join a group
