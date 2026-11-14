@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, Pressable, FlatList, Alert, Platform } from 'react-native';
+import { StyleSheet, Text, View, Pressable, FlatList, Alert, Platform, Modal } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useState, useCallback, useEffect } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
@@ -17,39 +17,13 @@ import { routeForNotification, navigateToRoute } from './NotificationService';
 const INVITE_TYPES = new Set(['group_invite_received', 'event_invite_received']);
 
 export default function NotificationScreen({ navigation }){
-
-    //will initially be null, these are for testing purposes ONLY (commented out)
-    /*
-    const [notifications, setNotifications] = useState([
-        {
-            id: 1,
-            title: "Event Updated",
-            message: "Study Group has been moved to 5:30pm",
-            time: "10 minutes ago",
-            isRead: false,
-        },
-        {
-            id: 2,
-            title: "Group Invitation",
-            message: "You've been invited by Mena to join the 'Friend' group",
-            time: "1 hour ago",
-            isRead: false,
-        },
-        {
-            id: 3,
-            title: "Event Deleted",
-            message: "Friend Hangout has been deleted",
-            time: "3 hour ago",
-            isRead: false,
-        },
-    ]);
-    */
     const [notifications, setNotifications] = useState([]);
 
     const [editMode, setEditMode] = useState(false);
     const [selectedNotifications, setSelectedNotifications] = useState([]);
     const [loaded, setLoaded] = useState(false);
     const [respondingId, setRespondingId] = useState(null);
+    const [selectedNotification, setSelectedNotification] = useState(null);
 
     const { setUnreadCount } = useNotifications();
     const { respondToGroupInvite } = useCalendar();
@@ -121,11 +95,11 @@ export default function NotificationScreen({ navigation }){
     };
 
     const openNotification = (item) => {
-        const route = routeForNotification(item.type, item.data, item.groupId);
+        setSelectedNotification(item);
 
-        // invites are answered from this screen
-        if (route && route.screen !== 'Notifications') {
-            navigateToRoute(navigation, route);
+        // Automatically mark notification as read
+        if (!item.isRead) {
+            markAsRead(item.id);
         }
     };
 
@@ -469,6 +443,82 @@ export default function NotificationScreen({ navigation }){
                 showsVerticalScrollIndicator={false}
             />
         )} 
+
+        {/* Full Notification Popup */}
+        <Modal
+            visible={selectedNotification !== null}
+            transparent={true}
+            animationType="fade"
+            onRequestClose={() => setSelectedNotification(null)}
+        >
+            <Pressable
+                style={styles.modalOverlay}
+                onPress={() => setSelectedNotification(null)}
+            >
+                <Pressable
+                    style={styles.modalContainer}
+                    onPress={(event) => event.stopPropagation()}
+                >
+                    {/* Popup Header */}
+                    <View style={styles.modalHeader}>
+                        <Text style={styles.modalHeading}>
+                            Notification
+                        </Text>
+
+                        <Pressable
+                            onPress={() => setSelectedNotification(null)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Close notification"
+                        >
+                            <Ionicons
+                                name="close"
+                                size={26}
+                                color="#555"
+                            />
+                        </Pressable>
+                    </View>
+
+                    {selectedNotification && (
+                        <>
+                            {/* Full Notification Title */}
+                            <Text style={styles.modalTitle}>
+                                {selectedNotification.title}
+                            </Text>
+
+                            {/* Notification Time */}
+                            <View style={styles.modalTimeContainer}>
+                                <Ionicons
+                                    name="time-outline"
+                                    size={16}
+                                    color="#777"
+                                />
+
+                                <Text style={styles.modalTime}>
+                                    {selectedNotification.time}
+                                </Text>
+                            </View>
+
+                            <View style={styles.modalDivider} />
+
+                            {/* Full Notification Message */}
+                            <Text style={styles.modalMessage}>
+                                {selectedNotification.message}
+                            </Text>
+
+                            {/* Close Button */}
+                            <Pressable
+                                style={styles.modalCloseButton}
+                                onPress={() => setSelectedNotification(null)}
+                            >
+                                <Text style={styles.modalCloseButtonText}>
+                                    Close
+                                </Text>
+                            </Pressable>
+                        </>
+                    )}
+                </Pressable>
+            </Pressable>
+        </Modal>
     </View>
     );
 }
@@ -726,5 +776,88 @@ const styles = StyleSheet.create({
     // Slightly dim the mark-as-read action if already read
     disabledAction: {
         opacity: 0.45,
+    },
+
+        // Full notification popup
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 20,
+    },
+
+    modalContainer: {
+        width: '100%',
+        maxWidth: 450,
+        maxHeight: '80%',
+        backgroundColor: '#fff',
+        borderRadius: 18,
+        padding: 22,
+        elevation: 8,
+        shadowColor: '#000',
+        shadowOffset: {
+            width: 0,
+            height: 4,
+        },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+    },
+
+    modalHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 20,
+    },
+
+    modalHeading: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: '#777',
+    },
+
+    modalTitle: {
+        fontSize: 23,
+        fontWeight: 'bold',
+        color: '#222',
+        marginBottom: 12,
+    },
+
+    modalTimeContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+
+    modalTime: {
+        fontSize: 13,
+        color: '#777',
+    },
+
+    modalDivider: {
+        height: 1,
+        backgroundColor: '#e5e5e5',
+        marginVertical: 18,
+    },
+
+    modalMessage: {
+        fontSize: 15,
+        color: '#444',
+        lineHeight: 23,
+        marginBottom: 25,
+    },
+
+    modalCloseButton: {
+        backgroundColor: '#3978d7',
+        paddingVertical: 13,
+        borderRadius: 10,
+        alignItems: 'center',
+    },
+
+    modalCloseButtonText: {
+        color: '#fff',
+        fontSize: 15,
+        fontWeight: '600',
     },
 });
