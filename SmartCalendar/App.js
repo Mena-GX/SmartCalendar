@@ -32,6 +32,8 @@ import EditProfileScreen from './EditProfileScreen';
 import AddFriendsScreen from './AddFriendsScreen';
 import FriendsListScreen from './FriendsListScreen';
 import NotificationsSettingsScreen from './NotificationsSettingsScreen';
+import ProfileSettingsScreen from './ProfileSettingsScreen';
+import ChangePasswordScreen from './ChangePasswordScreen';
 
 
 
@@ -169,6 +171,16 @@ function RootScreens() {
                 <Stack.Screen
                   name="NotificationSettingsScreen"
                   component={NotificationsSettingsScreen}
+                />
+
+                <Stack.Screen
+                  name="ProfileSettingsScreen"
+                  component={ProfileSettingsScreen}
+                />
+
+                <Stack.Screen
+                  name="ChangePasswordScreen"
+                  component={ChangePasswordScreen}
                 />
 
               </Stack.Navigator>

@@ -184,8 +184,8 @@ export default function ProfileScreen({navigation}){
             <View style={styles.line}/>
 
             <Pressable
-            style={styles.button}
-            onPress={() => navigation.navigate('EditProfileScreen')}
+                style={styles.button}
+                onPress={() => navigation.navigate('EditProfileScreen')}
             >
                 <Ionicons name={'person-outline'} size={35}/>
                 <Text style={styles.buttonText}>Edit Profile</Text>
@@ -193,7 +193,10 @@ export default function ProfileScreen({navigation}){
 
             <View style={styles.line}/>
 
-            <Pressable style={styles.button}>
+            <Pressable 
+                style={styles.button}
+                onPress={() => navigation.navigate('ProfileSettingsScreen')}
+            >
                 <Ionicons name={'settings-outline'} size={35}/>
                 <Text style={styles.buttonText}>Settings</Text>
             </Pressable>
@@ -208,8 +211,8 @@ export default function ProfileScreen({navigation}){
             <View style={styles.line}/>
 
             <Pressable
-            style={styles.deleteButton}
-            onPress={handleDeleteAccount}
+                style={styles.deleteButton}
+                onPress={handleDeleteAccount}
             >
                 <Ionicons name={'trash-outline'} size={35} color={'red'}/>
                 <Text style={styles.deleteButtonText}>Delete Account</Text>
