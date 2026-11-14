@@ -15,6 +15,145 @@ import { apiFetch, fromApiEvent, toApiEvent } from './api';
 
 const EventContext = createContext(null);
 
+const generateRecurringDates = (startDate, settings) => {
+  const {
+    repeatMode,
+    repeatInterval,
+    repeatUnit,
+    repeatDays,
+    monthlyRepeatMode,
+    repeatEnds,
+    repeatEndDate,
+    repeatCount,
+  } = settings;
+
+  const MAX_EVENTS = 52;
+  const start = new Date(`${startDate}T00:00:00Z`);
+
+  if (Number.isNaN(start.getTime())) {
+    throw new Error('Invalid event start date.');
+  }
+
+  const interval = repeatMode === 'custom'
+    ? Number(repeatInterval)
+    : 1;
+
+  if (!Number.isInteger(interval) || interval < 1) {
+    throw new Error('Invalid repeat interval.');
+  }
+
+  const mode = repeatMode === 'custom'
+    ? repeatUnit
+    : repeatMode;
+
+  const startDay = start.getUTCDay();
+  const startMonthDate = start.getUTCDate();
+
+  const days = [];
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  const maxCount =
+    repeatMode === 'custom' && repeatEnds === 'after'
+      ? Math.min(Number(repeatCount), MAX_EVENTS)
+      : MAX_EVENTS;
+
+  if (!Number.isInteger(maxCount) || maxCount < 1) {
+    throw new Error('Invalid occurrence count.');
+  }
+
+  const until =
+    repeatMode === 'custom' && repeatEnds === 'on'
+      ? repeatEndDate
+      : null;
+
+  // Stop scanning after 60 years at most.
+  const maximumDays = 366 * 60;
+
+  for (let offset = 0; offset < maximumDays; offset++) {
+    const current = new Date(start.getTime() + offset * dayMs);
+    const currentDate = current.toISOString().slice(0, 10);
+
+    if (until && currentDate > until) break;
+
+    const weekday = current.getUTCDay();
+    const dayOfMonth = current.getUTCDate();
+
+    const monthsApart =
+      (current.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+      (current.getUTCMonth() - start.getUTCMonth());
+
+    // Count weeks starting on Sunday.
+    const weeksApart = Math.floor(
+      (offset + startDay) / 7
+    );
+
+    const yearsApart =
+      current.getUTCFullYear() - start.getUTCFullYear();
+
+    let matches = false;
+
+    if (mode === 'daily' || mode === 'day') {
+      matches = offset % interval === 0;
+    } else if (mode === 'weekdays') {
+      matches = weekday >= 1 && weekday <= 5;
+    } else if (mode === 'weekly') {
+      matches = weekday === startDay;
+    } else if (mode === 'week') {
+      matches =
+        weeksApart % interval === 0 &&
+        repeatDays.includes(weekday);
+    } else if (mode === 'monthly' || mode === 'month') {
+      matches =
+        monthsApart % interval === 0 &&
+        dayOfMonth === startMonthDate;
+
+      if (
+        mode === 'month' &&
+        monthlyRepeatMode === 'weekday'
+      ) {
+        const nth = Math.ceil(startMonthDate / 7);
+
+        const isLast =
+          startMonthDate + 7 >
+          new Date(Date.UTC(
+            start.getUTCFullYear(),
+            start.getUTCMonth() + 1,
+            0
+          )).getUTCDate();
+
+        matches =
+          monthsApart % interval === 0 &&
+          weekday === startDay &&
+          (isLast
+            ? current.getUTCDate() + 7 >
+              new Date(Date.UTC(
+                current.getUTCFullYear(),
+                current.getUTCMonth() + 1,
+                0
+              )).getUTCDate()
+            : Math.ceil(dayOfMonth / 7) === nth);
+      }
+    } else if (mode === 'yearly' || mode === 'year') {
+      matches =
+        yearsApart % interval === 0 &&
+        current.getUTCMonth() === start.getUTCMonth() &&
+        dayOfMonth === startMonthDate;
+    }
+
+    if (matches) {
+      days.push(currentDate);
+    }
+
+    if (days.length >= maxCount) break;
+  }
+
+  if (days.length === 0) {
+    throw new Error('No recurring dates were generated.');
+  }
+
+  return days;
+};
+
 // Storage key for events created in guest mode.
 const GUEST_EVENTS_KEY = '@SmartCalendar/guest-events';
 
@@ -391,6 +530,120 @@ export function EventProvider({ children }) {
     });
   };
 
+  // Replace a recurring schedule in guest mode only.
+  const replaceRecurringSchedule = async (
+    eventId,
+    updatedDetails,
+    settings,
+    scope = 'this'
+  ) => {
+    if (user) {
+      throw new Error('Signed-in recurring schedule editing is not implemented yet.');
+    }
+
+    if (!['this', 'future', 'all'].includes(scope)) {
+      throw new Error('Invalid recurrence scope.');
+    }
+
+    return updateGuestStorage((previousEvents) => {
+      const selected = previousEvents.find(
+        (event) => String(event.id) === String(eventId)
+      );
+
+      if (!selected?.recurrenceId) {
+        throw new Error('Recurring event not found.');
+      }
+
+      const series = previousEvents
+        .filter((event) => event.recurrenceId === selected.recurrenceId)
+        .sort((a, b) => a.date.localeCompare(b.date));
+
+      // Editing only one occurrence separates it from the series.
+      if (scope === 'this') {
+        const nextEvents = previousEvents.map((event) => {
+          if (String(event.id) !== String(eventId)) return event;
+
+          const {
+            recurrenceId,
+            recurrenceIndex,
+            recurrenceSettings,
+            recurrenceStartDate,
+            repeatMode,
+            ...singleEvent
+          } = event;
+
+          return {
+            ...singleEvent,
+            ...updatedDetails,
+            id: event.id,
+          };
+        });
+
+        return { nextEvents, result: 1 };
+      }
+
+      const isFuture = (event) =>
+        event.date > selected.date ||
+        (event.date === selected.date &&
+          event.recurrenceIndex >= selected.recurrenceIndex);
+
+      // Keep earlier occurrences when editing this and following.
+      const keptEvents = previousEvents.filter((event) => {
+        if (event.recurrenceId !== selected.recurrenceId) return true;
+        return scope === 'future' && !isFuture(event);
+      });
+
+      const originalStart = series[0].date;
+      const offset = getDayDifference(selected.date, updatedDetails.date);
+
+      const startDate =
+        scope === 'all'
+          ? shiftDate(originalStart, offset)
+          : updatedDetails.date;
+
+      const dates =
+        settings.repeatMode === 'none'
+          ? [startDate]
+          : generateRecurringDates(startDate, settings);
+
+      const newRecurrenceId =
+        scope === 'all'
+          ? selected.recurrenceId
+          : `series-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
+      const newEvents = dates.map((occurrenceDate, index) => ({
+        ...selected,
+        ...updatedDetails,
+        id: `guest-${Date.now()}-${index}-${Math.random()
+          .toString(36).slice(2, 8)}`,
+        date: occurrenceDate,
+        ...(settings.repeatMode === 'none'
+          ? {
+              recurrenceId: null,
+              recurrenceIndex: null,
+              repeatMode: 'none',
+              recurrenceSettings: null,
+              recurrenceStartDate: null,
+            }
+          : {
+              recurrenceId: newRecurrenceId,
+              recurrenceIndex: index,
+              repeatMode: settings.repeatMode,
+              recurrenceSettings: {
+                ...settings,
+                repeatDays: [...settings.repeatDays],
+              },
+              recurrenceStartDate: startDate,
+            }),
+      }));
+
+      return {
+        nextEvents: [...keptEvents, ...newEvents],
+        result: newEvents.length,
+      };
+    });
+  };
+
   // Delete one, future, or all recurring occurrences.
   const deleteRecurringEvents = async (
     eventId,
@@ -457,6 +710,7 @@ export function EventProvider({ children }) {
           addEvents,
           updateEvent,
           updateRecurringEvents,
+          replaceRecurringSchedule,
           deleteEvent,
           deleteRecurringEvents,
           getEventsByDate,
