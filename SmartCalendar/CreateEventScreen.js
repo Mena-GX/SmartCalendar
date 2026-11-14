@@ -219,6 +219,7 @@ export default function CreateEventScreen({ navigation, route }) {
   addEvents,
   updateEvent,
   updateRecurringEvents,
+  replaceRecurringSchedule,
 } = useEvents();
 
   // Get the calendars created by the user.
@@ -792,18 +793,57 @@ const [selectedFriends, setSelectedFriends] = useState(
     };
 
     try {
-      setIsSaving(true);
+    setIsSaving(true);
 
-      if (isEditMode) {
-        if (existingEvent?.recurrenceId) {
-          await updateRecurringEvents(
-            eventId,
-            eventDetails,
-            scope
-          );
-        } else {
-          await updateEvent(eventId, eventDetails);
+    if (isEditMode) {
+    if (existingEvent?.recurrenceId) {
+      const settings = {
+        repeatMode,
+        repeatInterval,
+        repeatUnit,
+        repeatDays: [...repeatDays],
+        monthlyRepeatMode,
+        repeatEnds,
+        repeatEndDate,
+        repeatCount,
+      };
+
+      const original = existingEvent.recurrenceSettings;
+
+      const repeatChanged =
+        repeatMode !== (existingEvent.repeatMode || 'none') ||
+        JSON.stringify({
+          ...settings,
+          repeatDays: [...settings.repeatDays].sort((a, b) => a - b),
+        }) !==
+          JSON.stringify({
+            repeatMode: existingEvent.repeatMode || 'none',
+            repeatInterval: original?.repeatInterval || '1',
+            repeatUnit: original?.repeatUnit || 'week',
+            repeatDays: [...(original?.repeatDays || [])].sort((a, b) => a - b),
+            monthlyRepeatMode: original?.monthlyRepeatMode || 'date',
+            repeatEnds: original?.repeatEnds || 'never',
+            repeatEndDate: original?.repeatEndDate || '',
+            repeatCount: original?.repeatCount || '10',
+          });
+
+      if (!user && repeatChanged) {
+        await replaceRecurringSchedule(
+          eventId,
+          eventDetails,
+          settings,
+          scope
+        );
+      } else {
+        await updateRecurringEvents(
+          eventId,
+          eventDetails,
+          scope
+        );
       }
+    } else {
+      await updateEvent(eventId, eventDetails);
+    }
 
         console.log(
           'Event updated:',
@@ -923,10 +963,10 @@ const [selectedFriends, setSelectedFriends] = useState(
           })
         );
 
-      if (repeatChanged) {
+      if (repeatChanged && user) {
         Alert.alert(
-          'Repeat Schedule Change',
-          'Changing the repeat schedule is not supported yet. You can still edit the title, time, and description.'
+          'Not Implemented Yet',
+          'Changing recurring schedules for signed-in users is not available yet.'
         );
         return;
       }
@@ -942,7 +982,17 @@ const [selectedFriends, setSelectedFriends] = useState(
           },
           {
             text: 'This Event',
-            onPress: () => saveSingleEvent('this'),
+            onPress: () => {
+              if (repeatChanged) {
+                Alert.alert(
+                  'Change Repeat Schedule',
+                  'To change how often this event repeats, choose Following events or All Events.'
+                );
+                return;
+              }
+
+              saveSingleEvent('this');
+            },
           },
           {
             text: 'More Options',

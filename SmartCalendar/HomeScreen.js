@@ -10,6 +10,27 @@ import EventDetailsScreen from './EventDetailsScreen';
 import { useCalendar } from './CalendarContext';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+// Lighten event colors so dark text stays readable.
+const getReadableEventColor = (color) => {
+    const hex = /^#?([0-9a-f]{6})$/i.exec(color || '');
+
+    if (!hex) return '#D1D5DB';
+
+    const value = hex[1];
+
+    const red = parseInt(value.slice(0, 2), 16);
+    const green = parseInt(value.slice(2, 4), 16);
+    const blue = parseInt(value.slice(4, 6), 16);
+
+    // Blend original color with white to make it lighter.
+    const lighten = (channel) =>
+        Math.round(channel * 0.35 + 255 * 0.65)
+            .toString(16)
+            .padStart(2, '0');
+
+    return `#${lighten(red)}${lighten(green)}${lighten(blue)}`;
+};
+
 export default function HomeScreen({ navigation, route }) {
     const insets = useSafeAreaInsets();
     const { events, deleteEvent, refreshEvents } = useEvents();
@@ -84,7 +105,7 @@ export default function HomeScreen({ navigation, route }) {
             end: {
                 dateTime: `${event.date}T${event.endTime}:00`,
             },
-            color: event.color || '#808080',
+            color: getReadableEventColor(event.color),
         }));
     }, [visibleEvents]);
 
