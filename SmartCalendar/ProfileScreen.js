@@ -101,7 +101,6 @@ export default function ProfileScreen({navigation}){
         <View style={styles.container}>
 
             <View style={styles.header}>
-                {/* <Text style={styles.headerTitle}>Profile</Text> */}
 
                 <Pressable
                     style={styles.addFriendsButton}
@@ -140,14 +139,6 @@ export default function ProfileScreen({navigation}){
                         <ActivityIndicator size="small" color="#fff" />
                     </View>
                 )}
-
-                {/* <View style={styles.cameraIcon}>
-                    <Ionicons
-                        name="camera"
-                        size={20}
-                        color="#fff"
-                    />
-                </View> */}
             </Pressable>
 
             <Text style={styles.nameText}>{user?.name}</Text>
@@ -183,40 +174,43 @@ export default function ProfileScreen({navigation}){
 
             <View style={styles.line}/>
 
-            <Pressable
-                style={styles.button}
-                onPress={() => navigation.navigate('EditProfileScreen')}
-            >
-                <Ionicons name={'person-outline'} size={35}/>
-                <Text style={styles.buttonText}>Edit Profile</Text>
-            </Pressable>
+            <View style={styles.actionButtons}>
+                <Pressable
+                    style={styles.actionButton}
+                    onPress={() => navigation.navigate('EditProfileScreen')}
+                >
+                    <Ionicons name="person-outline" size={23} color="#2978d0" />
+                    <Text style={styles.actionButtonText}>Edit Profile</Text>
+                    <Ionicons name="chevron-forward" size={18} color="#888" />
+                </Pressable>
 
-            <View style={styles.line}/>
+                <Pressable
+                    style={styles.actionButton}
+                    onPress={() => navigation.navigate('ProfileSettingsScreen')}
+                >
+                    <Ionicons name="settings-outline" size={23} color="#2978d0" />
+                    <Text style={styles.actionButtonText}>Settings</Text>
+                    <Ionicons name="chevron-forward" size={18} color="#888" />
+                </Pressable>
 
-            <Pressable 
-                style={styles.button}
-                onPress={() => navigation.navigate('ProfileSettingsScreen')}
-            >
-                <Ionicons name={'settings-outline'} size={35}/>
-                <Text style={styles.buttonText}>Settings</Text>
-            </Pressable>
+                <Pressable
+                    style={styles.actionButton}
+                    onPress={signOut}
+                >
+                    <Entypo name="log-out" size={23} color="#2978d0" />
+                    <Text style={styles.actionButtonText}>Log Out</Text>
+                    <Ionicons name="chevron-forward" size={18} color="#888" />
+                </Pressable>
 
-            <View style={styles.line}/>
-
-            <Pressable style={styles.button} onPress={signOut}>
-                <Entypo name="log-out" size={35}/>
-                <Text style={styles.buttonText}>Log Out</Text>
-            </Pressable>
-
-            <View style={styles.line}/>
-
-            <Pressable
-                style={styles.deleteButton}
-                onPress={handleDeleteAccount}
-            >
-                <Ionicons name={'trash-outline'} size={35} color={'red'}/>
-                <Text style={styles.deleteButtonText}>Delete Account</Text>
-            </Pressable>
+                <Pressable
+                    style={styles.deleteActionButton}
+                    onPress={handleDeleteAccount}
+                >
+                    <Ionicons name="trash-outline" size={23} color="#e04444" />
+                    <Text style={styles.deleteActionButtonText}>Delete Account</Text>
+                    <Ionicons name="chevron-forward" size={18} color="#e04444" />
+                </Pressable>
+            </View>
         </View>
     );
 }
@@ -291,33 +285,46 @@ const styles = StyleSheet.create({
         width: '100%',
     },
 
-    button: {
-        margin: 10,
+    actionButtons: {
         width: '100%',
-        height: 50,
-        alignItems: 'center',
+        marginTop: 15,
+        gap: 12,
+    },
+
+    actionButton: {
+        width: '100%',
+        minHeight: 55,
         flexDirection: 'row',
-    },
-
-    buttonText: {
-        fontSize: 25,
-        marginLeft: 15,
-    },
-
-    deleteButton: {
-        margin: 10,
-        width: '100%',
-        height: 50,
         alignItems: 'center',
-        flexDirection: 'row'
+        backgroundColor: '#eaf3ff',
+        borderRadius: 12,
+        paddingHorizontal: 18,
     },
 
-    deleteButtonText: {
-        fontSize: 25,
+    actionButtonText: {
+        flex: 1,
+        fontSize: 17,
+        fontWeight: '500',
+        color: '#333',
         marginLeft: 15,
-        color: 'red',
-        textDecorationLine: 'underline',
-        fontWeight: 'bold',
+    },
+
+    deleteActionButton: {
+        width: '100%',
+        minHeight: 55,
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#fff0f0',
+        borderRadius: 12,
+        paddingHorizontal: 18,
+    },
+
+    deleteActionButtonText: {
+        flex: 1,
+        fontSize: 17,
+        fontWeight: '500',
+        color: '#e04444',
+        marginLeft: 15,
     },
 
     detailText: {
