@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View, Pressable, FlatList, Alert, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import {
@@ -8,7 +8,13 @@ import {
     markNotificationReadApi,
     markAllNotificationsReadApi,
     deleteNotificationApi,
+    respondEventInviteApi,
 } from './api';
+import { useNotifications } from './NotificationsContext';
+import { useCalendar } from './CalendarContext';
+import { routeForNotification, navigateToRoute } from './NotificationService';
+
+const INVITE_TYPES = new Set(['group_invite_received', 'event_invite_received']);
 
 export default function NotificationScreen({ navigation }){
 
@@ -42,15 +48,28 @@ export default function NotificationScreen({ navigation }){
 
     const [editMode, setEditMode] = useState(false);
     const [selectedNotifications, setSelectedNotifications] = useState([]);
+    const [loaded, setLoaded] = useState(false);
+    const [respondingId, setRespondingId] = useState(null);
+
+    const { setUnreadCount } = useNotifications();
+    const { respondToGroupInvite } = useCalendar();
 
     const loadNotifications = useCallback(async () => {
         try {
             const data = await fetchNotificationsApi();
             setNotifications(data || []);
+            setLoaded(true);
         } catch (error) {
             // In guest mode or offline, keep current notifications list
         }
     }, []);
+
+    // the list is the source of truth once loaded, so the tab badge follows it
+    useEffect(() => {
+        if (loaded) {
+            setUnreadCount(notifications.filter(item => !item.isRead).length);
+        }
+    }, [notifications, loaded, setUnreadCount]);
 
     useFocusEffect(
         useCallback(() => {
@@ -98,6 +117,39 @@ export default function NotificationScreen({ navigation }){
             await markAllNotificationsReadApi();
         } catch (error) {
             console.error('Failed to mark all as read:', error.message);
+        }
+    };
+
+    const openNotification = (item) => {
+        const route = routeForNotification(item.type, item.data, item.groupId);
+
+        // invites are answered from this screen
+        if (route && route.screen !== 'Notifications') {
+            navigateToRoute(navigation, route);
+        }
+    };
+
+    const respondToInvite = async (item, accepted) => {
+        const invitationId = item.data?.invitation_id;
+        if (!invitationId) return;
+
+        setRespondingId(item.id);
+        try {
+            if (item.type === 'group_invite_received') {
+                await respondToGroupInvite(invitationId, accepted);
+            } else {
+                await respondEventInviteApi(invitationId, accepted);
+            }
+            await deleteNotifications(item.id);
+        } catch (error) {
+            Alert.alert(
+                'Could not respond to invitation',
+                item.type === 'event_invite_received'
+                    ? 'Event invitations are not available yet.'
+                    : error.message
+            );
+        } finally {
+            setRespondingId(null);
         }
     };
 
@@ -164,22 +216,46 @@ export default function NotificationScreen({ navigation }){
     };
 
     //swipe to delete
-    const renderRightActions = (id) => {
+    const renderRightActions = (item) => {
         return (
-            <Pressable
-                style={styles.deleteButton}
-                onPress={() => deleteNotifications(id)}
-                accessibilityRole='button'
-                accessibilityLabel='Delete notification'
-            >
-                <Ionicons
-                    name="trash-outline"
-                    size={26}
-                    color="white"
-                />
+            <View style={styles.swipeActionsContainer}>
 
-                <Text style={styles.deleteButtonText}>Delete</Text>
-            </Pressable>
+                <Pressable
+                    style={[
+                        styles.markReadButton,
+                        item.isRead && styles.disabledAction
+                    ]}
+                    onPress={() => markAsRead(item.id)}
+                    disabled={item.isRead}
+                    accessibilityRole='button'
+                    accessibilityLabel='Mark notification as read'
+                >
+                    <Ionicons
+                        name="checkmark-done-outline"
+                        size={24}
+                        color="white"
+                    />
+
+                    <Text style={styles.deleteButtonText}>
+                        Mark as Read
+                    </Text>
+                </Pressable>
+
+                <Pressable
+                    style={styles.deleteButton}
+                    onPress={() => deleteNotifications(item.id)}
+                    accessibilityRole='button'
+                    accessibilityLabel='Delete notification'
+                >
+                    <Ionicons
+                        name="trash-outline"
+                        size={26}
+                        color="white"
+                    />
+
+                    <Text style={styles.deleteButtonText}>Delete</Text>
+                </Pressable>
+            </View>
         );
     };
 
@@ -196,7 +272,7 @@ export default function NotificationScreen({ navigation }){
                     if(editMode) {
                         toggleSelection(item.id);
                     } else {
-                        markAsRead(item.id);
+                        openNotification(item);
                     }
                 }}
             >
@@ -239,6 +315,28 @@ export default function NotificationScreen({ navigation }){
                             {item.message}
                         </Text>
 
+                        {!editMode && INVITE_TYPES.has(item.type) && item.data?.invitation_id && (
+                            <View style={styles.inviteActions}>
+                                <Pressable
+                                    style={[styles.inviteButton, styles.declineButton]}
+                                    onPress={() => respondToInvite(item, false)}
+                                    disabled={respondingId === item.id}
+                                    accessibilityRole='button'
+                                >
+                                    <Text style={styles.declineButtonText}>Decline</Text>
+                                </Pressable>
+
+                                <Pressable
+                                    style={[styles.inviteButton, styles.acceptButton]}
+                                    onPress={() => respondToInvite(item, true)}
+                                    disabled={respondingId === item.id}
+                                    accessibilityRole='button'
+                                >
+                                    <Text style={styles.acceptButtonText}>Accept</Text>
+                                </Pressable>
+                            </View>
+                        )}
+
                     </View>
                 </View>
             </Pressable>
@@ -251,7 +349,7 @@ export default function NotificationScreen({ navigation }){
         return (
             <Swipeable
                 renderRightActions={() =>
-                    renderRightActions(item.id)
+                    renderRightActions(item)
                 }
                 overshootRight={false}
             >
@@ -436,16 +534,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
 
-    //tight shadow
+    // Soft floating shadow
     shadowColor: '#000',
     shadowOffset: {
         width: 0,
-        height: 2,
+        height: 3,
     },
-    shadowOpacity: .12,
-    shadowRadius: 2,
-
-    elevation: 4,
+    shadowOpacity: 0.10,
+    shadowRadius: 6,
+    elevation: 3,
 
     overflow: 'visible',
   },
@@ -510,6 +607,40 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
 
+  inviteActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: 10,
+    gap: 10,
+  },
+
+  inviteButton: {
+    paddingVertical: 6,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+
+  acceptButton: {
+    backgroundColor: '#3978d7',
+  },
+
+  declineButton: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+  },
+
+  acceptButtonText: {
+    color: 'white',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+
+  declineButtonText: {
+    color: '#555',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+
   deleteButton: {
     width: 90,
     minHeight: 85,
@@ -556,4 +687,44 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: 'white',
   },
+
+  // Container for both swipe actions
+    swipeActionsContainer: {
+        flexDirection: 'row',
+        marginBottom: 15,
+        borderRadius: 12,
+        overflow: 'hidden',
+    },
+
+    // Blue mark as read button
+    markReadButton: {
+        width: 95,
+        minHeight: 85,
+        backgroundColor: '#3978d7',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+
+    // Red delete button
+    deleteButton: {
+        width: 90,
+        minHeight: 85,
+        backgroundColor: '#e53835',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+
+    // Shared action text
+    actionButtonText: {
+        color: 'white',
+        fontSize: 11,
+        fontWeight: '600',
+        marginTop: 4,
+        textAlign: 'center',
+    },
+
+    // Slightly dim the mark-as-read action if already read
+    disabledAction: {
+        opacity: 0.45,
+    },
 });

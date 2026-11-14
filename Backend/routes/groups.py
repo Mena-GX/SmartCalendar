@@ -1,7 +1,5 @@
 from datetime import datetime, timezone
 import logging
-import os
-
 from flask import Blueprint, request, g
 from helpers import (
     supabase,
@@ -15,7 +13,9 @@ from helpers import (
     are_friends,
     fetch_group_invitation,
     handle_db_error,
+    dispatch_notification,
 )
+from email_service import send_group_invite_email
 
 logger = logging.getLogger("smart_calendar.groups")
 
@@ -513,16 +513,16 @@ def invite_group_member(group_id):
             return {"error": "failed to insert into group_invitations: the database returned no row"}, 500
         invitation = insert_res.data[0]
 
-        # In-app notification for existing registered user
         try:
-            supabase.table("notifications").insert({
-                "user_id": user_id,
-                "type": "group_invite_received",
-                "actor_id": g.current_user.id,
-                "group_id": group_id,
-                "message": f"You've been invited to join {group['name']}",
-                "data": {"invitation_id": invitation["id"]},
-            }).execute()
+            dispatch_notification(
+                user_id,
+                "group_invite_received",
+                f"You've been invited to join {group['name']}",
+                title="Group Invitation",
+                actor_id=g.current_user.id,
+                group_id=group_id,
+                data={"invitation_id": invitation["id"], "group_name": group["name"]},
+            )
         except Exception as e:
             logger.warning("Failed to create invite notification for %s: %s", invitation["id"], e)
 
@@ -573,25 +573,26 @@ def invite_group_member(group_id):
     except Exception as e:
         logger.warning("Failed to insert app_invitation for %s: %s", email, e)
 
-    # Send Supabase invite email with deep link redirect
-    redirect_target = os.getenv("EXPO_REDIRECT_URL", "smartcalendar://auth/callback")
+    # Send group invitation email via SMTP
     inviter_name = None
     if g.current_user.user_metadata:
         inviter_name = g.current_user.user_metadata.get("name")
+    if not inviter_name:
+        try:
+            profile_res = supabase.table("profiles").select("name, username").eq("id", g.current_user.id).limit(1).execute()
+            if profile_res.data:
+                inviter_name = profile_res.data[0].get("name") or profile_res.data[0].get("username")
+        except Exception:
+            pass
 
     try:
-        supabase.auth.admin.invite_user_by_email(
-            email,
-            options={
-                "data": {
-                    "inviter_name": inviter_name or "A friend",
-                    "group_name": group["name"],
-                },
-                "redirect_to": redirect_target
-            }
+        send_group_invite_email(
+            to_email=email,
+            inviter_name=inviter_name or "A friend",
+            group_name=group["name"],
         )
     except Exception as e:
-        logger.warning("Failed to send Supabase invite email to %s: %s", email, e)
+        logger.warning("Failed to send SMTP group invite email to %s: %s", email, e)
 
     return {"invitation": invitation, "message": f"Invitation email sent to {email}"}, 201
 
@@ -782,6 +783,39 @@ def respond_to_group_invitation(invitation_id):
     except Exception as e:
         return handle_db_error(e, f"update group invitation {invitation_id}")
 
+    # an answered invite left in the feed would keep showing accept/decline
+    try:
+        supabase.table("notifications").delete().eq("type", "group_invite_received").eq("group_id", group_id).filter("data->>invitation_id", "eq", invitation_id).execute()
+    except Exception as e:
+        logger.warning("Failed to clean up notification for answered invitation %s: %s", invitation_id, e)
+
+    if accepted:
+        try:
+            inviter_id = invitation.get("invited_by")
+            if inviter_id and str(inviter_id) != str(user_id):
+                p_res = supabase.table("profiles").select("name, username").eq("id", user_id).limit(1).execute()
+                p_data = p_res.data[0] if p_res.data else {}
+                user_name = p_data.get("name") or p_data.get("username") or "Someone"
+
+                group_obj, _ = load_group(group_id)
+                group_name = group_obj.get("name") if group_obj else "the group"
+
+                dispatch_notification(
+                    recipient_user_ids=inviter_id,
+                    notification_type="general",
+                    title=group_name,
+                    message=f"{user_name} accepted your invitation to join {group_name}",
+                    actor_id=user_id,
+                    group_id=group_id,
+                    data={
+                        "group_id": str(group_id),
+                        "invitation_id": str(invitation_id),
+                        "action": "invitation_accepted",
+                    },
+                )
+        except Exception as e:
+            logger.warning("Failed to notify inviter %s for invitation %s: %s", invitation.get("invited_by"), invitation_id, e)
+
     body = {"message": f"Invitation {status}"}
     if accepted:
         body["member"] = member
@@ -828,6 +862,28 @@ def update_group_member_role(group_id, user_id):
         return handle_db_error(e, "update group_members role")
 
     member_row = update_res.data[0] if update_res.data else target_membership
+
+    if str(user_id) != str(g.current_user.id):
+        try:
+            group_obj, _ = load_group(group_id)
+            group_name = group_obj.get("name") if group_obj else "the group"
+            role_desc = "an admin" if role == "admin" else "a member"
+            dispatch_notification(
+                recipient_user_ids=user_id,
+                notification_type="general",
+                title=group_name,
+                message=f"Your role in {group_name} was changed to {role_desc}",
+                actor_id=g.current_user.id,
+                group_id=group_id,
+                data={
+                    "group_id": str(group_id),
+                    "role": role,
+                    "action": "role_updated",
+                },
+            )
+        except Exception as e:
+            logger.warning("Failed to notify user %s of role update in group %s: %s", user_id, group_id, e)
+
     return {
         "member": member_row,
         "message": "Member role updated successfully",
@@ -869,6 +925,25 @@ def remove_group_member(group_id, user_id):
         supabase.table("group_members").delete().eq("group_id", group_id).eq("user_id", user_id).execute()
     except Exception as e:
         return handle_db_error(e, "delete from group_members")
+
+    if not is_self:
+        try:
+            group_obj, _ = load_group(group_id)
+            group_name = group_obj.get("name") if group_obj else "the group"
+            dispatch_notification(
+                recipient_user_ids=user_id,
+                notification_type="general",
+                title=group_name,
+                message=f"You were removed from {group_name}",
+                actor_id=g.current_user.id,
+                group_id=group_id,
+                data={
+                    "group_id": str(group_id),
+                    "action": "member_removed",
+                },
+            )
+        except Exception as e:
+            logger.warning("Failed to notify removed user %s for group %s: %s", user_id, group_id, e)
 
     # nobody can reach an empty group, so its calendar and events go with it
     try:

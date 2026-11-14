@@ -1,11 +1,18 @@
 import { StyleSheet, Text, View, Pressable } from 'react-native';
-import { NavigationContainer} from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { EventProvider } from './EventContext';
 import { AuthProvider, useAuth } from './AuthContext';
 import { CalendarProvider } from './CalendarContext';
 import { FriendsProvider } from './FriendsContext';
+import { NotificationsProvider, useNotifications } from './NotificationsContext';
+import {
+  addPushListeners,
+  consumeLaunchNotification,
+  navigateToRoute,
+  routeForNotification,
+} from './NotificationService';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Platform } from 'react-native';
 import {
@@ -29,6 +36,36 @@ import NotificationsSettingsScreen from './NotificationsSettingsScreen';
 
 
 const Stack = createNativeStackNavigator();
+const navigationRef = createNavigationContainerRef();
+
+function routePush(data) {
+  if (!data || !navigationRef.isReady()) return;
+  navigateToRoute(navigationRef, routeForNotification(data.type, data));
+}
+
+// lives inside the providers so a foreground push can refresh the badge
+function PushRouter({ navReady }) {
+  const { user } = useAuth();
+  const { refreshUnread } = useNotifications();
+
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    return addPushListeners({
+      onReceived: refreshUnread,
+      onTap: (data) => {
+        refreshUnread();
+        routePush(data);
+      },
+    });
+  }, [user?.id, refreshUnread]);
+
+  useEffect(() => {
+    if (!user?.id || !navReady) return;
+    consumeLaunchNotification().then(routePush);
+  }, [user?.id, navReady]);
+
+  return null;
+}
 
 export default function App() {
   return (
@@ -55,6 +92,7 @@ function RootScreens() {
   const [loading, setLoading] = useState(true);
   const [showSignUp, setShowSignUp] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
+  const [navReady, setNavReady] = useState(false);
 
   if (loading || restoring) {
     return <LoadingScreen onFinish={() => setLoading(false)} />;
@@ -80,9 +118,11 @@ function RootScreens() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <FriendsProvider>
+        <NotificationsProvider>
         <EventProvider>
           <CalendarProvider>
-            <NavigationContainer>
+            <PushRouter navReady={navReady} />
+            <NavigationContainer ref={navigationRef} onReady={() => setNavReady(true)}>
 
               <Stack.Navigator screenOptions={{headerShown: false}}>
 
@@ -135,6 +175,7 @@ function RootScreens() {
             </NavigationContainer>
           </CalendarProvider>
         </EventProvider>
+        </NotificationsProvider>
       </FriendsProvider>
     </GestureHandlerRootView>
     

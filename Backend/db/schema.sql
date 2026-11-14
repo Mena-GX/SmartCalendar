@@ -60,6 +60,11 @@ CREATE TABLE public.events (
     longitude NUMERIC(9, 6) CHECK (longitude BETWEEN -180 AND 180),
     color TEXT NOT NULL DEFAULT '#808080' CHECK (color ~ '^#[0-9A-Fa-f]{6}$'),
     priority event_priorities DEFAULT 'normal',
+    recurrence_id TEXT,
+    recurrence_index INTEGER,
+    repeat_mode TEXT NOT NULL DEFAULT 'none',
+    recurrence_settings JSONB,
+    recurrence_start_date DATE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 
     CONSTRAINT valid_event_time_range CHECK (end_time IS NULL OR end_time >= start_time)
@@ -69,6 +74,8 @@ CREATE INDEX events_calendar_id_start_time_idx ON public.events (calendar_id, st
 ALTER TABLE public.events ADD CONSTRAINT events_calendar_external_id_key UNIQUE (calendar_id, external_id);
 CREATE INDEX events_privacy_level_idx ON public.events (privacy_level) WHERE privacy_level IS NOT NULL;
 CREATE INDEX events_category_idx ON public.events (category) WHERE category IS NOT NULL;
+CREATE INDEX idx_events_recurrence_id ON public.events (recurrence_id) WHERE recurrence_id IS NOT NULL;
+CREATE INDEX idx_events_recurrence_series_order ON public.events (recurrence_id, start_time) WHERE recurrence_id IS NOT NULL;
 
 
 CREATE TYPE friendship_status AS ENUM (

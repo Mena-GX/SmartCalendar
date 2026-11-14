@@ -122,6 +122,8 @@ export function toApiEvent(event) {
   if (event.title !== undefined) body.title = event.title;
   if (event.description !== undefined) body.description = event.description;
   if (event.color !== undefined) body.color = event.color;
+  if (event.category !== undefined) body.category = event.category;
+  if (event.privacyLevel !== undefined) body.privacy_level = event.privacyLevel;
   if (event.date && event.startTime) {
     body.start_time = toTimestamp(event.date, event.startTime);
   }
@@ -131,6 +133,11 @@ export function toApiEvent(event) {
   if (event.calendarId && event.calendarId !== 'personal') {
     body.calendar_id = event.calendarId;
   }
+  if (event.recurrenceId !== undefined) body.recurrence_id = event.recurrenceId;
+  if (event.recurrenceIndex !== undefined) body.recurrence_index = event.recurrenceIndex;
+  if (event.repeatMode !== undefined) body.repeat_mode = event.repeatMode;
+  if (event.recurrenceSettings !== undefined) body.recurrence_settings = event.recurrenceSettings;
+  if (event.recurrenceStartDate !== undefined) body.recurrence_start_date = event.recurrenceStartDate;
   return body;
 }
 
@@ -149,6 +156,11 @@ export function fromApiEvent(row) {
     calendarId: row.calendars?.name === 'Personal' ? 'personal' : row.calendar_id,
     calendarName: row.calendars?.name || 'Calendar',
     groupId: row.calendars?.group_id || null,
+    recurrenceId: row.recurrence_id || null,
+    recurrenceIndex: row.recurrence_index ?? null,
+    repeatMode: row.repeat_mode || 'none',
+    recurrenceSettings: row.recurrence_settings || null,
+    recurrenceStartDate: row.recurrence_start_date || null,
   };
 }
 
@@ -424,6 +436,8 @@ export function fromApiNotification(row) {
     isRead: row.is_read ?? false,
     type: row.type,
     data: row.data || {},
+    groupId: row.group_id || null,
+    eventId: row.event_id || null,
     createdAt: row.created_at,
   };
 }
@@ -470,6 +484,27 @@ export async function removePushTokenApi(token) {
   });
 }
 
+export async function fetchNotificationPreferencesApi() {
+  const data = await apiFetch('/notifications/preferences');
+  return data.preferences;
+}
+
+export async function updateNotificationPreferencesApi(changes) {
+  const data = await apiFetch('/notifications/preferences', {
+    method: 'PUT',
+    body: changes,
+  });
+  return data.preferences;
+}
+
+// backend route is still a stub, so this rejects until event invitations land
+export async function respondEventInviteApi(invitationId, accepted) {
+  return await apiFetch(`/events/invitations/${invitationId}`, {
+    method: 'PUT',
+    body: { accepted },
+  });
+}
+
 export async function sendTestNotificationApi(payload = {}) {
   return await apiFetch('/notifications/test', {
     method: 'POST',
@@ -477,5 +512,9 @@ export async function sendTestNotificationApi(payload = {}) {
   });
 }
 
-
-
+export async function inviteUserByEmailApi(email) {
+  return await apiFetch('/auth/invite', {
+    method: 'POST',
+    body: { email },
+  });
+}

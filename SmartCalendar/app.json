@@ -22,7 +22,6 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "react-native-haptic-feedback",
       [
         "expo-image-picker",
         {
@@ -33,7 +32,20 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-secure-store",
-      "expo-font"
-    ]
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "color": "#3978d7",
+          "defaultChannel": "default"
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "0d1b9822-5318-4473-9ee3-cc1d4d384e80"
+      }
+    },
+    "owner": "smartcalendar-team"
   }
 }

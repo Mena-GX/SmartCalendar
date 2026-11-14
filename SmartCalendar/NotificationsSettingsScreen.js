@@ -1,54 +1,80 @@
-import { View, StyleSheet, Text, Switch, ScrollView, TouchableOpacity, Pressable } from "react-native";
-import React, {useState} from "react";
+import { View, StyleSheet, Text, Switch, ScrollView, Pressable, ActivityIndicator, Alert } from "react-native";
+import React, { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
+import { useAuth } from "./AuthContext";
+import { fetchNotificationPreferencesApi, updateNotificationPreferencesApi } from "./api";
+
+// keys match public.notification_preferences columns
+const DEFAULT_SETTINGS = {
+    push_enabled: true,
+    notify_friend_requests: true,
+    notify_group_invites: true,
+    notify_group_events: true,
+    notify_event_invites: true,
+};
 
 export default function NotificationsSettingsScreen({navigation}){
-    const [settings, setSettings] = useState({
-        friendRequests: true,
-        friendRequestAccepted: true,
-        groupInvitations: true,
-        groupMembershipChanges: true,
-        adminRoleChanges: true,
-        newGroupEvents: true,
-        groupEventEdited: true,
-        groupEventDeleted: true,
-        eventInvitations: true,
-        invitationResponses: true,
-    });
+    const { user } = useAuth();
+    const [settings, setSettings] = useState(DEFAULT_SETTINGS);
+    const [loading, setLoading] = useState(Boolean(user?.id));
 
-    const toggleSettings = (key) => {
-        setSettings((prev) => ({
-            ...prev,
-            [key]: !prev[key],
-        }));
+    useEffect(() => {
+        if (!user?.id) return;
+        let cancelled = false;
+        fetchNotificationPreferencesApi()
+            .then((prefs) => {
+                if (cancelled || !prefs) return;
+                setSettings((prev) => {
+                    const next = { ...prev };
+                    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+                        if (typeof prefs[key] === "boolean") next[key] = prefs[key];
+                    }
+                    return next;
+                });
+            })
+            .catch((error) => console.warn("Failed to load notification preferences:", error.message))
+            .finally(() => !cancelled && setLoading(false));
+        return () => { cancelled = true; };
+    }, [user?.id]);
+
+    const toggleSettings = async (key) => {
+        const value = !settings[key];
+        setSettings((prev) => ({ ...prev, [key]: value }));
+
+        // guest mode keeps the toggles local
+        if (!user?.id) return;
+        try {
+            await updateNotificationPreferencesApi({ [key]: value });
+        } catch (error) {
+            setSettings((prev) => ({ ...prev, [key]: !value }));
+            Alert.alert("Could not save setting", error.message);
+        }
     };
 
     const notificationSections = [
         {
+            title: "General",
+            items: [
+                { key: "push_enabled", label: "Push Notifications" },
+            ],
+        },
+        {
             title: "Friends & Connections",
             items: [
-                { key: "friendRequests", label: "Friend Requests" },
-                { key: "friendRequestAccepted", label: "Friend Request Accepted" },
+                { key: "notify_friend_requests", label: "Friend Requests & Acceptances" },
             ],
         },
         {
             title: "Group Calendars",
             items: [
-                { key: "groupInvitations", label: "Group Invitations" },
-                { key: "groupMembershipChanges", label: "Group Membership Changes" },
-                { key: "adminRoleChanges", label: "Admin Role Changes" },
-                { key: "newGroupEvents", label: "New Group Calendar Events" },
-                { key: "groupEventEdited", label: "Group Calendar Event Edited" },
-                { 
-                    key: "groupEventDeleted", label: "Group Calendar Event Deleted/Cancelled", 
-                },
+                { key: "notify_group_invites", label: "Group Invitations" },
+                { key: "notify_group_events", label: "Group Events Added, Edited or Deleted" },
             ],
         },
         {
             title: "Event Invitations",
             items: [
-                { key: "eventInvitations", label: "Event Invitations" },
-                { key: "invitationResponses", label: "Invitation Responses" },
+                { key: "notify_event_invites", label: "Event Invitations & Responses" },
             ],
         }
     ];
@@ -60,6 +86,7 @@ export default function NotificationsSettingsScreen({navigation}){
             <Switch
                 value={settings[item.key]}
                 onValueChange={() => toggleSettings(item.key)}
+                disabled={loading || (item.key !== "push_enabled" && !settings.push_enabled)}
                 trackColor={{ false: "#d1d5db", true: "#3978d7"}}
                 thumbColor="#fff"
             />
@@ -90,8 +117,10 @@ export default function NotificationsSettingsScreen({navigation}){
                 contentContainerStyle={styles.scrollContent}
             >
                 <Text style={styles.subtitle}>
-                    Choose which notifications you would like to receive
+                    Choose which push notifications you receive. Everything still shows in your notifications list.
                 </Text>
+
+                {loading && <ActivityIndicator style={styles.loader} color="#3978d7" />}
 
                 {notificationSections.map((section, index) => (
                     <View style={styles.section} key={section.title}>
@@ -140,6 +169,10 @@ const styles = StyleSheet.create({
     scrollContent: {
         paddingHorizontal: 22,
         paddingBottom: 40,
+    },
+
+    loader: {
+        marginBottom: 15,
     },
 
     subtitle: {

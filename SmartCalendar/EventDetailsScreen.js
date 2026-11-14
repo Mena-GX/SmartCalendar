@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCalendar } from './CalendarContext';
 import { useEvents } from './EventContext';
 import {
+  Alert,
   Modal,
   View,
   Text,
@@ -23,7 +24,10 @@ export default function EventDetailsScreen({
 }) {
   // Access the calendars created in CalendarContext
   const { calendars, groups } = useCalendar();
-  const { updateEvent } = useEvents();
+  const {
+  updateEvent,
+  deleteRecurringEvents,
+} = useEvents();
   const [showInvitePopup, setShowInvitePopup] = useState(false);
   const [friendSearch, setFriendSearch] = useState('');
   const [selectedFriends, setSelectedFriends] = useState([]);
@@ -53,6 +57,74 @@ export default function EventDetailsScreen({
       previous.includes(friendId)
         ? previous.filter((id) => id !== friendId)
         : [...previous, friendId]
+    );
+  };
+
+
+  // Delete the selected recurring occurrence(s).
+  const handleRecurringDelete = async (scope) => {
+    try {
+      await deleteRecurringEvents(event.id, scope);
+
+      // Close the details popup after deleting.
+      onClose();
+    } catch (error) {
+      console.error('Failed to delete recurring event:', error);
+
+      Alert.alert(
+        'Delete Failed',
+        error.message || 'Could not delete the selected events.'
+      );
+    }
+  };
+
+  // Ask which occurrences should be deleted.
+  const handleDeletePress = () => {
+    // Keep the existing behavior for normal events.
+    if (!event?.recurrenceId) {
+      onDelete();
+      return;
+    }
+
+    Alert.alert(
+      'Delete Recurring Event',
+      'Which occurrences do you want to delete?',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'This Event',
+          style: 'destructive',
+          onPress: () => handleRecurringDelete('this'),
+        },
+        {
+          text: 'More Options',
+          onPress: () => {
+            Alert.alert(
+              'Delete Recurring Event',
+              'Select which occurrences to remove.',
+              [
+                {
+                  text: 'Cancel',
+                  style: 'cancel',
+                },
+                {
+                  text: 'This and Following',
+                  style: 'destructive',
+                  onPress: () => handleRecurringDelete('future'),
+                },
+                {
+                  text: 'All Events',
+                  style: 'destructive',
+                  onPress: () => handleRecurringDelete('all'),
+                },
+              ]
+            );
+          },
+        },
+      ]
     );
   };
 
@@ -203,7 +275,44 @@ export default function EventDetailsScreen({
               {calendarName}
             </Text>
           </View>
+          
+          {event.recurrenceId && (
+            <>
+              <Text style={styles.label}>Repeats</Text>
+              <Text style={styles.value}>
+                {event.repeatMode === 'custom'
+                  ? (() => {
+                      const settings = event.recurrenceSettings;
 
+                      if (!settings) return 'Custom repeat';
+
+                      const dayNames = [
+                        'Sun', 'Mon', 'Tue', 'Wed',
+                        'Thu', 'Fri', 'Sat'
+                      ];
+
+                      const selectedDays = (settings.repeatDays || [])
+                        .map((day) => dayNames[day])
+                        .join(', ');
+
+                      return `Every ${settings.repeatInterval} ${
+                        settings.repeatUnit
+                      }${Number(settings.repeatInterval) === 1 ? '' : 's'}${
+                        settings.repeatUnit === 'week' && selectedDays
+                          ? ` on ${selectedDays}`
+                          : ''
+                      }`;
+                    })()
+                  : event.repeatMode === 'weekdays'
+                    ? 'Every weekday'
+                    : event.repeatMode
+                      ? event.repeatMode.charAt(0).toUpperCase() +
+                        event.repeatMode.slice(1)
+                      : 'Recurring event'}
+              </Text>
+            </>
+          )}
+          
           <Text style={styles.label}>Description</Text>
           <Text style={styles.value}>
             {event.description || 'No description'}
@@ -309,7 +418,7 @@ export default function EventDetailsScreen({
 
             <Pressable
               style={styles.deleteButton}
-              onPress={onDelete}
+              onPress={handleDeletePress}
             >
               <Text style={styles.deleteButtonText}>Delete</Text>
             </Pressable>

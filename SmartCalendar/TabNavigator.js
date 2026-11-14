@@ -8,11 +8,13 @@ import NotificationScreen from './NotificationScreen';
 import ProfileScreen from './ProfileScreen';
 import CalendarsScreen from './GroupsScreen';
 import GroupsScreen from './GroupsScreen';
+import { useNotifications } from './NotificationsContext';
 
 const Tab = createBottomTabNavigator();
 
 export default function TabNavigator({ navigation }){
     const [createMenuOpen, setCreateMenuOpen] = useState(false);
+    const { unreadCount } = useNotifications();
 
     return (
         <View style={{flex: 1}}>
@@ -61,7 +63,13 @@ export default function TabNavigator({ navigation }){
                     ),
                 }}
                 />
-                <Tab.Screen name="Notifications" component={NotificationScreen}/>
+                <Tab.Screen
+                    name="Notifications"
+                    component={NotificationScreen}
+                    options={{
+                        tabBarBadge: unreadCount > 0 ? (unreadCount > 99 ? '99+' : unreadCount) : undefined,
+                    }}
+                />
                 <Tab.Screen name="Profile" component={ProfileScreen}/>
             </Tab.Navigator>
 

@@ -71,8 +71,155 @@ const parseStoredTime = (time, fallbackHour) => {
   return new Date(2026, 0, 1, hours, minutes);
 };
 
+
+const generateRecurringDates = (startDate, settings) => {
+  const {
+    repeatMode,
+    repeatInterval,
+    repeatUnit,
+    repeatDays,
+    monthlyRepeatMode,
+    repeatEnds,
+    repeatEndDate,
+    repeatCount,
+  } = settings;
+
+  const MAX_EVENTS = 52;
+  const start = new Date(`${startDate}T00:00:00Z`);
+
+  if (Number.isNaN(start.getTime())) {
+    throw new Error('Invalid event start date.');
+  }
+
+  const interval = repeatMode === 'custom'
+    ? Number(repeatInterval)
+    : 1;
+
+  if (!Number.isInteger(interval) || interval < 1) {
+    throw new Error('Invalid repeat interval.');
+  }
+
+  const mode = repeatMode === 'custom'
+    ? repeatUnit
+    : repeatMode;
+
+  const startDay = start.getUTCDay();
+  const startMonthDate = start.getUTCDate();
+
+  const days = [];
+  const dayMs = 24 * 60 * 60 * 1000;
+
+  const maxCount =
+    repeatMode === 'custom' && repeatEnds === 'after'
+      ? Math.min(Number(repeatCount), MAX_EVENTS)
+      : MAX_EVENTS;
+
+  if (!Number.isInteger(maxCount) || maxCount < 1) {
+    throw new Error('Invalid occurrence count.');
+  }
+
+  const until =
+    repeatMode === 'custom' && repeatEnds === 'on'
+      ? repeatEndDate
+      : null;
+
+  // Stop scanning after 60 years at most.
+  const maximumDays = 366 * 60;
+
+  for (let offset = 0; offset < maximumDays; offset++) {
+    const current = new Date(start.getTime() + offset * dayMs);
+    const currentDate = current.toISOString().slice(0, 10);
+
+    if (until && currentDate > until) break;
+
+    const weekday = current.getUTCDay();
+    const dayOfMonth = current.getUTCDate();
+
+    const monthsApart =
+      (current.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+      (current.getUTCMonth() - start.getUTCMonth());
+
+    // Count weeks starting on Sunday.
+    const weeksApart = Math.floor(
+      (offset + startDay) / 7
+    );
+
+    const yearsApart =
+      current.getUTCFullYear() - start.getUTCFullYear();
+
+    let matches = false;
+
+    if (mode === 'daily' || mode === 'day') {
+      matches = offset % interval === 0;
+    } else if (mode === 'weekdays') {
+      matches = weekday >= 1 && weekday <= 5;
+    } else if (mode === 'weekly') {
+      matches = weekday === startDay;
+    } else if (mode === 'week') {
+      matches =
+        weeksApart % interval === 0 &&
+        repeatDays.includes(weekday);
+    } else if (mode === 'monthly' || mode === 'month') {
+      matches =
+        monthsApart % interval === 0 &&
+        dayOfMonth === startMonthDate;
+
+      if (
+        mode === 'month' &&
+        monthlyRepeatMode === 'weekday'
+      ) {
+        const nth = Math.ceil(startMonthDate / 7);
+
+        const isLast =
+          startMonthDate + 7 >
+          new Date(Date.UTC(
+            start.getUTCFullYear(),
+            start.getUTCMonth() + 1,
+            0
+          )).getUTCDate();
+
+        matches =
+          monthsApart % interval === 0 &&
+          weekday === startDay &&
+          (isLast
+            ? current.getUTCDate() + 7 >
+              new Date(Date.UTC(
+                current.getUTCFullYear(),
+                current.getUTCMonth() + 1,
+                0
+              )).getUTCDate()
+            : Math.ceil(dayOfMonth / 7) === nth);
+      }
+    } else if (mode === 'yearly' || mode === 'year') {
+      matches =
+        yearsApart % interval === 0 &&
+        current.getUTCMonth() === start.getUTCMonth() &&
+        dayOfMonth === startMonthDate;
+    }
+
+    if (matches) {
+      days.push(currentDate);
+    }
+
+    if (days.length >= maxCount) break;
+  }
+
+  if (days.length === 0) {
+    throw new Error('No recurring dates were generated.');
+  }
+
+  return days;
+};
+
+
 export default function CreateEventScreen({ navigation, route }) {
-  const { events, addEvent, updateEvent } = useEvents();
+  const {
+  events,
+  addEvent,
+  addEvents,
+  updateEvent,
+  updateRecurringEvents,
+} = useEvents();
 
   // Get the calendars created by the user.
   const { calendars } = useCalendar();
@@ -150,18 +297,39 @@ export default function CreateEventScreen({ navigation, route }) {
 
   // Google Calendar-style recurrence (frontend preview only)
   const [showRepeatModal, setShowRepeatModal] = useState(false);
-  const [repeatMode, setRepeatMode] = useState('none');
+  const [repeatMode, setRepeatMode] = useState(
+    existingEvent?.repeatMode || 'none'
+  );
 
   // Custom recurrence settings
-  const [repeatInterval, setRepeatInterval] = useState('1');
-  const [repeatUnit, setRepeatUnit] = useState('week');
-  const [repeatDays, setRepeatDays] = useState([]);
-  const [monthlyRepeatMode, setMonthlyRepeatMode] = useState('date');
+  const [repeatInterval, setRepeatInterval] = useState(
+  existingEvent?.recurrenceSettings?.repeatInterval || '1'
+);
+
+const [repeatUnit, setRepeatUnit] = useState(
+  existingEvent?.recurrenceSettings?.repeatUnit || 'week'
+);
+
+const [repeatDays, setRepeatDays] = useState(
+  existingEvent?.recurrenceSettings?.repeatDays || []
+);
+
+const [monthlyRepeatMode, setMonthlyRepeatMode] = useState(
+  existingEvent?.recurrenceSettings?.monthlyRepeatMode || 'date'
+);
 
   // Recurrence ending
-  const [repeatEnds, setRepeatEnds] = useState('never');
-  const [repeatEndDate, setRepeatEndDate] = useState('');
-  const [repeatCount, setRepeatCount] = useState('10');
+ const [repeatEnds, setRepeatEnds] = useState(
+  existingEvent?.recurrenceSettings?.repeatEnds || 'never'
+);
+
+const [repeatEndDate, setRepeatEndDate] = useState(
+  existingEvent?.recurrenceSettings?.repeatEndDate || ''
+);
+
+const [repeatCount, setRepeatCount] = useState(
+  existingEvent?.recurrenceSettings?.repeatCount || '10'
+);
 
     // Remember repeat settings when the popup opens
   const repeatSnapshot = useRef(null);
@@ -512,7 +680,24 @@ const [selectedFriends, setSelectedFriends] = useState(
     formatTime24(startTime) !== initialValues.startTime ||
     formatTime24(endTime) !== initialValues.endTime ||
     selectedCalendar !== initialValues.calendarId ||
-    repeatMode !== 'none';
+    repeatMode !== (existingEvent?.repeatMode || 'none') ||
+    JSON.stringify({
+      repeatInterval,
+      repeatUnit,
+      repeatDays: [...repeatDays].sort(),
+      monthlyRepeatMode,
+      repeatEnds,
+      repeatEndDate,
+      repeatCount,
+    }) !== JSON.stringify({
+      repeatInterval: existingEvent?.recurrenceSettings?.repeatInterval || '1',
+      repeatUnit: existingEvent?.recurrenceSettings?.repeatUnit || 'week',
+      repeatDays: [...(existingEvent?.recurrenceSettings?.repeatDays || [])].sort(),
+      monthlyRepeatMode: existingEvent?.recurrenceSettings?.monthlyRepeatMode || 'date',
+      repeatEnds: existingEvent?.recurrenceSettings?.repeatEnds || 'never',
+      repeatEndDate: existingEvent?.recurrenceSettings?.repeatEndDate || '',
+      repeatCount: existingEvent?.recurrenceSettings?.repeatCount || '10',
+    });
 
   // Back button with unsaved changes warning
   const handleBack = () => {
@@ -573,7 +758,7 @@ const [selectedFriends, setSelectedFriends] = useState(
   };
 
   // Save new or edited event
-  const saveSingleEvent = async () => {
+  const saveSingleEvent = async (scope = 'this') => {
     if (!isSaveEnabled) return;
 
     if (getMinutes(endTime) <= getMinutes(startTime)) {
@@ -610,7 +795,15 @@ const [selectedFriends, setSelectedFriends] = useState(
       setIsSaving(true);
 
       if (isEditMode) {
-        await updateEvent(eventId, eventDetails);
+        if (existingEvent?.recurrenceId) {
+          await updateRecurringEvents(
+            eventId,
+            eventDetails,
+            scope
+          );
+        } else {
+          await updateEvent(eventId, eventDetails);
+      }
 
         console.log(
           'Event updated:',
@@ -627,9 +820,51 @@ const [selectedFriends, setSelectedFriends] = useState(
               onPress: () => navigation.goBack(),
             },
           ]
-        );
+        );   
       } else {
-        const savedEvent = await addEvent(eventDetails);
+        let savedEvent;
+
+        if (repeatMode === 'none') {
+          savedEvent = await addEvent(eventDetails);
+        } else {
+          const recurringDates = generateRecurringDates(date, {
+            repeatMode,
+            repeatInterval,
+            repeatUnit,
+            repeatDays,
+            monthlyRepeatMode,
+            repeatEnds,
+            repeatEndDate,
+            repeatCount,
+          });
+
+          // Give all occurrences a shared series identifier.
+          const recurrenceId =
+            `series-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
+          const recurringEvents = recurringDates.map(
+            (occurrenceDate, index) => ({
+              ...eventDetails,
+              date: occurrenceDate,
+              recurrenceId,
+              recurrenceIndex: index,
+              repeatMode,
+              recurrenceSettings: {
+                repeatMode,
+                repeatInterval,
+                repeatUnit,
+                repeatDays: [...repeatDays],
+                monthlyRepeatMode,
+                repeatEnds,
+                repeatEndDate,
+                repeatCount,
+              },
+              recurrenceStartDate: date,
+            })
+          );
+
+          savedEvent = await addEvents(recurringEvents);
+        }
 
         console.log('Event created:', savedEvent);
 
@@ -655,21 +890,95 @@ const [selectedFriends, setSelectedFriends] = useState(
       setIsSaving(false);
     }
   };
+  
 
-
-  // Explain the frontend-only recurrence preview before saving
+  // Save an event, checking recurring settings first.
   const handleSave = () => {
-    if (repeatMode !== 'none') {
+    if (isSaving) return;
+
+    if (isEditMode && existingEvent?.recurrenceId) {
+      const original = existingEvent.recurrenceSettings;
+
+      // Check whether the repeat schedule was changed.
+      const repeatChanged =
+        repeatMode !== (existingEvent.repeatMode || 'none') ||
+        (
+          original &&
+          JSON.stringify({
+            repeatInterval,
+            repeatUnit,
+            repeatDays: [...repeatDays].sort(),
+            monthlyRepeatMode,
+            repeatEnds,
+            repeatEndDate,
+            repeatCount,
+          }) !== JSON.stringify({
+            repeatInterval: original.repeatInterval,
+            repeatUnit: original.repeatUnit,
+            repeatDays: [...(original.repeatDays || [])].sort(),
+            monthlyRepeatMode: original.monthlyRepeatMode,
+            repeatEnds: original.repeatEnds,
+            repeatEndDate: original.repeatEndDate,
+            repeatCount: original.repeatCount,
+          })
+        );
+
+      if (repeatChanged) {
+        Alert.alert(
+          'Repeat Schedule Change',
+          'Changing the repeat schedule is not supported yet. You can still edit the title, time, and description.'
+        );
+        return;
+      }
+
+      // Ask which recurring occurrences to edit.
       Alert.alert(
-        'Recurring Events Preview',
-        'Your repeat settings are a frontend preview. Only this one event will be saved. Future occurrences will not be created yet.',
+        'Edit Recurring Event',
+        'Which events do you want to update?',
         [
-          { text: 'Keep Editing', style: 'cancel' },
           {
-            text: 'Save Single Event',
-            onPress: saveSingleEvent,
+            text: 'Cancel',
+            style: 'cancel',
+          },
+          {
+            text: 'This Event',
+            onPress: () => saveSingleEvent('this'),
+          },
+          {
+            text: 'More Options',
+            onPress: () => {
+              Alert.alert(
+                'Edit Recurring Event',
+                'Choose how many events to update.',
+                [
+                  {
+                    text: 'Cancel',
+                    style: 'cancel',
+                  },
+                  {
+                    text: 'This and Following',
+                    onPress: () => saveSingleEvent('future'),
+                  },
+                  {
+                    text: 'All Events',
+                    onPress: () => saveSingleEvent('all'),
+                  },
+                ]
+              );
+            },
           },
         ]
+      );
+
+      return;
+    }
+
+    // Prevent adding a repeat schedule to a normal
+    // existing event until schedule editing is supported.
+    if (isEditMode && repeatMode !== 'none') {
+      Alert.alert(
+        'Not Supported Yet',
+        'Changing the repeat schedule is not available yet.'
       );
       return;
     }
@@ -907,7 +1216,16 @@ const [selectedFriends, setSelectedFriends] = useState(
             openRepeatModal();
           }}
         >
-          <View style={styles.calendarOptionRow}>
+          <View
+            style={[
+              styles.calendarOptionRow,
+              {
+                flex: 1,
+                minWidth: 0,
+                paddingRight: 8,
+              },
+            ]}
+          >
             <Ionicons
               name="repeat-outline"
               size={22}
@@ -922,18 +1240,12 @@ const [selectedFriends, setSelectedFriends] = useState(
           </View>
 
           <Ionicons
-            name="chevron-forward"
-            size={20}
-            color="#555"
+              name="chevron-forward"
+              size={20}
+              color="#555"
+              style={{ flexShrink: 0 }}
           />
         </Pressable>
-
-        {repeatMode !== 'none' && (
-          <Text style={styles.repeatPreviewHint}>
-            Recurrence preview only — future events are not saved yet.
-          </Text>
-        )}
-
 
         {/* Calendar Selection */}
         <Text style={styles.label}>
@@ -1369,11 +1681,6 @@ const [selectedFriends, setSelectedFriends] = useState(
                 )}
               </View>
             )}
-
-            <Text style={styles.repeatPreviewHint}>
-              Frontend preview only. Recurrence will not be saved
-              or applied to future dates yet.
-            </Text>
 
           </ScrollView>
         </View>

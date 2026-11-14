@@ -1,7 +1,41 @@
+import logging
 from flask import Blueprint, request, g
-from helpers import supabase, auth_required, is_uuid, fetch_friendship, handle_db_error
+from helpers import supabase, auth_required, is_uuid, fetch_friendship, handle_db_error, dispatch_notification
 
+logger = logging.getLogger("smart_calendar.friendships")
 friendships = Blueprint("friendships", __name__)
+
+
+def notify_friendship(recipient_id, accepted, friendship_id):
+    """Notify recipient that the current user sent or accepted a friend request."""
+    # the friendship change already happened, so a notification failure must not fail the request
+    try:
+        actor_id = g.current_user.id
+        profile = supabase.table("profiles").select("name, username").eq("id", actor_id).limit(1).execute()
+        row = profile.data[0] if profile.data else {}
+        actor_name = row.get("name") or row.get("username") or "Someone"
+        if accepted:
+            notification_type, title, message = "friend_request_accepted", "Friend Request Accepted", f"{actor_name} accepted your friend request"
+        else:
+            notification_type, title, message = "friend_request_received", "Friend Request", f"{actor_name} sent you a friend request"
+        dispatch_notification(
+            recipient_id,
+            notification_type,
+            message,
+            title=title,
+            actor_id=actor_id,
+            data={"friendship_id": friendship_id},
+        )
+    except Exception as e:
+        logger.warning("Failed to notify %s about friendship %s: %s", recipient_id, friendship_id, e)
+
+
+def clear_request_notification(friendship_id):
+    """Remove the friend request notification once the request is declined or gone."""
+    try:
+        supabase.table("notifications").delete().eq("type", "friend_request_received").filter("data->>friendship_id", "eq", str(friendship_id)).execute()
+    except Exception as e:
+        logger.warning("Failed to clean up request notification for friendship %s: %s", friendship_id, e)
 
 @friendships.get('/')
 @auth_required
@@ -123,6 +157,7 @@ def send_friend_request():
                     .eq("id", existing_row["id"])
                     .execute()
                 )
+                notify_friendship(receiver_id, True, existing_row["id"])
                 return {
                     "friendship": updated.data[0] if updated.data else {**existing_row, "status": "accepted"},
                     "message": "Friendship accepted successfully",
@@ -139,6 +174,7 @@ def send_friend_request():
                     .eq("id", existing_row["id"])
                     .execute()
                 )
+                notify_friendship(receiver_id, status == "accepted", existing_row["id"])
                 return {
                     "friendship": updated.data[0] if updated.data else {**existing_row, "sender_id": user_id, "receiver_id": receiver_id, "status": status},
                     "message": "Friend request sent",
@@ -166,6 +202,7 @@ def send_friend_request():
         return {"error": "Failed to send friend request"}, 500
 
     created_friendship_request = res.data[0]
+    notify_friendship(receiver_id, status == "accepted", created_friendship_request["id"])
     return {
         "friendship": created_friendship_request,
         "message": "Friendship created successfully",
@@ -204,6 +241,11 @@ def respond_to_friend_request(friendship_id):
         res = supabase.table("friendships").update({"status": status_string}).eq("id", friendship_id).execute()
     except Exception as e:
         return handle_db_error(e, "update friendship")
+
+    if accept_or_deny:
+        notify_friendship(friendship["sender_id"], True, friendship_id)
+    else:
+        clear_request_notification(friendship_id)
 
     return {
         "friendship": res.data[0] if res.data else {**friendship, "status": status_string},
@@ -254,6 +296,9 @@ def remove_friendship(friendship_id):
         supabase.table("friendships").delete().eq("id", friendship_id).execute()
     except Exception as e:
         return handle_db_error(e, "delete friendship")
+
+    if friendship.get("status") == "pending":
+        clear_request_notification(friendship_id)
 
     return {"message": "Friendship deleted successfully"}, 200
 
