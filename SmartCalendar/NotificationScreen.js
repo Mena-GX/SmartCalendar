@@ -322,10 +322,9 @@ export default function NotificationScreen({ navigation }){
 
         return (
             <Swipeable
-                renderRightActions={() =>
-                    renderRightActions(item)
-                }
+                renderRightActions={() => renderRightActions(item)}
                 overshootRight={false}
+                containerStyle={styles.swipeableContainer}
             >
                 {card}
             </Swipeable>
@@ -528,7 +527,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#fff',
     padding: 10,
-  },
+    overflow: 'visible',
+},
 
   header: {
     height: 70,
@@ -570,8 +570,8 @@ const styles = StyleSheet.create({
   },
 
   listContent: {
-    paddingHorizontal: 5,
-    paddingTop: 5,
+    paddingHorizontal: 12,
+    paddingTop: 8,
     paddingBottom: 20,
   },
 
@@ -593,8 +593,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.10,
     shadowRadius: 6,
     elevation: 3,
-
-    overflow: 'visible',
   },
 
   selectedCard: {
@@ -860,4 +858,10 @@ const styles = StyleSheet.create({
         fontSize: 15,
         fontWeight: '600',
     },
+
+    swipeableContainer: {
+        overflow: 'visible',
+    },
+
+
 });
