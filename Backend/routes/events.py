@@ -1,8 +1,4 @@
 import logging
-<<<<<<< HEAD
-
-=======
->>>>>>> c035e55a7c7848d3848710ecd7ec907b595b228d
 from flask import Blueprint, request, g
 from helpers import (
     supabase,
@@ -26,10 +22,6 @@ from helpers import (
 )
 
 logger = logging.getLogger("smart_calendar.events")
-<<<<<<< HEAD
-
-=======
->>>>>>> c035e55a7c7848d3848710ecd7ec907b595b228d
 events = Blueprint('events', __name__)
 
 EVENT_SELECT = "*, calendars!inner(name, user_id, group_id, default_privacy, visibility)"
