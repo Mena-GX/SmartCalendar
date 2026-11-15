@@ -37,8 +37,11 @@ export async function loadSession() {
   return { session, user: user ? JSON.parse(user) : null };
 }
 
+let inFlightRefreshPromise = null;
+
 export async function clearSession() {
   session = null;
+  inFlightRefreshPromise = null;
   try {
     await SecureStore.deleteItemAsync(ACCESS_KEY);
   } catch (e) {
@@ -70,15 +73,29 @@ async function request(path, { method = 'GET', body, auth = true } = {}) {
 
 async function refreshSession() {
   if (!session) return false;
-  const response = await request('/auth/refresh', {
-    method: 'POST',
-    body: { refresh_token: session.refresh_token },
-    auth: false,
-  });
-  if (!response.ok) return false;
-  const data = await response.json();
-  await saveSession(data.session, data.user);
-  return true;
+  if (inFlightRefreshPromise) {
+    return inFlightRefreshPromise;
+  }
+
+  inFlightRefreshPromise = (async () => {
+    try {
+      const response = await request('/auth/refresh', {
+        method: 'POST',
+        body: { refresh_token: session.refresh_token },
+        auth: false,
+      });
+      if (!response.ok) return false;
+      const data = await response.json();
+      await saveSession(data.session, data.user);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      inFlightRefreshPromise = null;
+    }
+  })();
+
+  return inFlightRefreshPromise;
 }
 
 export async function apiFetch(path, options = {}) {

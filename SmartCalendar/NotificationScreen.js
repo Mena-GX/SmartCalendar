@@ -176,13 +176,13 @@ export default function NotificationScreen({ navigation }){
 
                         setSelectedNotifications([]);
                         setEditMode(false);
-                        for (const id of idsToDelete) {
-                            try {
-                                await deleteNotificationApi(id);
-                            } catch (e) {
-                                console.error('Failed to delete notification:', e.message);
-                            }
-                        }
+                        await Promise.all(
+                            idsToDelete.map((id) =>
+                                deleteNotificationApi(id).catch((e) => {
+                                    console.error('Failed to delete notification:', e.message);
+                                })
+                            )
+                        );
                     },
                 },
             ]

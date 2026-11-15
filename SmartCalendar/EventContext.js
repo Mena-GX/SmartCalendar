@@ -156,6 +156,7 @@ const generateRecurringDates = (startDate, settings) => {
 
 // Storage key for events created in guest mode.
 const GUEST_EVENTS_KEY = '@SmartCalendar/guest-events';
+const STALE_TIME_MS = 30000; // 30 seconds cache/cooldown for event fetches
 
 // Read locally saved guest events.
 const readGuestEvents = (storedEvents) => {
@@ -179,11 +180,55 @@ export function EventProvider({ children }) {
 
   const userId = user?.id ?? user?.user_id ?? null;
 
+  // Track fetch timestamps and in-flight requests to deduplicate and throttle
+  const lastEventsFetchedAtRef = useRef(0);
+  const inFlightEventsPromiseRef = useRef(null);
+
+  // Re-fetch all events from the backend (or local storage for guests)
+  const refreshEvents = useCallback(async (options) => {
+    if (!userId) {
+      try {
+        const savedEvents = await AsyncStorage.getItem(GUEST_EVENTS_KEY);
+        setEvents(readGuestEvents(savedEvents));
+      } catch (error) {
+        console.error('Failed to load guest events:', error);
+      }
+      return;
+    }
+
+    const force = options?.force === true;
+    const now = Date.now();
+    if (!force && now - lastEventsFetchedAtRef.current < STALE_TIME_MS) {
+      return;
+    }
+
+    if (inFlightEventsPromiseRef.current) {
+      return inFlightEventsPromiseRef.current;
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const data = await apiFetch('/events/');
+        setEvents(data.events.map(fromApiEvent));
+        lastEventsFetchedAtRef.current = Date.now();
+      } catch (error) {
+        console.error('Failed to refresh events:', error.message);
+      } finally {
+        inFlightEventsPromiseRef.current = null;
+      }
+    })();
+
+    inFlightEventsPromiseRef.current = fetchPromise;
+    return fetchPromise;
+  }, [userId]);
+
   // Load events when the user account changes.
   useEffect(() => {
     let active = true;
 
     setEvents([]);
+    lastEventsFetchedAtRef.current = 0;
+    inFlightEventsPromiseRef.current = null;
 
     if (!userId) {
       // Guest mode: load events from local storage.
@@ -206,47 +251,14 @@ export function EventProvider({ children }) {
         }
       });
     } else {
-      // Logged-in mode: use the existing backend.
-      apiFetch('/events/')
-        .then((data) => {
-          if (active) {
-            setEvents(data.events.map(fromApiEvent));
-          }
-        })
-        .catch((error) => {
-          if (active) {
-            console.error(
-              'Failed to load events:',
-              error.message
-            );
-          }
-        });
+      // Logged-in mode: fetch with force
+      refreshEvents({ force: true });
     }
 
     return () => {
       active = false;
     };
-  }, [userId]);
-
-  // Re-fetch all events from the backend (or local storage for guests)
-  const refreshEvents = useCallback(async () => {
-    if (!userId) {
-      try {
-        const savedEvents = await AsyncStorage.getItem(GUEST_EVENTS_KEY);
-        setEvents(readGuestEvents(savedEvents));
-      } catch (error) {
-        console.error('Failed to load guest events:', error);
-      }
-      return;
-    }
-
-    try {
-      const data = await apiFetch('/events/');
-      setEvents(data.events.map(fromApiEvent));
-    } catch (error) {
-      console.error('Failed to refresh events:', error.message);
-    }
-  }, [userId]);
+  }, [userId, refreshEvents]);
 
   // Save changes to guest events locally.
   const updateGuestStorage = (change) => {
@@ -336,18 +348,18 @@ export function EventProvider({ children }) {
     // Signed-in mode: batch create occurrences using POST /events/
     let createdEvents = [];
 
-    try {
-      const data = await apiFetch('/events/', {
-        method: 'POST',
-        body: newEvents.map(toApiEvent),
-      });
+    const data = await apiFetch('/events/', {
+      method: 'POST',
+      body: newEvents.map(toApiEvent),
+    });
 
-      if (data?.events) {
-        createdEvents = data.events.map(fromApiEvent);
-      }
-    } finally {
-      // Refresh even if only some requests succeeded.
-      await refreshEvents();
+    if (data?.events) {
+      createdEvents = data.events.map(fromApiEvent);
+      setEvents((previousEvents) => [
+        ...previousEvents,
+        ...createdEvents,
+      ]);
+      lastEventsFetchedAtRef.current = Date.now();
     }
 
     return createdEvents;

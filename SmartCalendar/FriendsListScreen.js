@@ -20,7 +20,7 @@ export default function FriendsListScreen({navigation}){
 
     useEffect(() => {
         const unsubscribe = navigation?.addListener?.('focus', () => {
-            refreshFriends?.({force: true});
+            refreshFriends?.();
         });
 
         return unsubscribe;

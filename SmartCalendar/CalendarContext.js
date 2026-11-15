@@ -163,6 +163,9 @@ export function CalendarProvider({children}){
     const lastCalendarsFetchedAtRef = useRef(0);
     const inFlightCalendarsPromiseRef = useRef(null);
 
+    const lastGroupInvitesFetchedAtRef = useRef(0);
+    const inFlightGroupInvitesPromiseRef = useRef(null);
+
     // Restore saved calendars, groups, and member colors
     useEffect(() => {
         let active = true;
@@ -547,13 +550,32 @@ const addGroup = (group) => {
         return fetchPromise;
     }, [userId, mergeServerGroups]);
 
-    const refreshGroupInvites = useCallback(async () => {
+    const refreshGroupInvites = useCallback(async (options) => {
         if (!userId) return;
-        try {
-            setGroupInvites(await fetchGroupInvitesApi());
-        } catch (error) {
-            console.error('Failed to load group invites:', error.message);
+        const force = options?.force === true;
+
+        const now = Date.now();
+        if (!force && now - lastGroupInvitesFetchedAtRef.current < STALE_TIME_MS) {
+            return;
         }
+
+        if (inFlightGroupInvitesPromiseRef.current) {
+            return inFlightGroupInvitesPromiseRef.current;
+        }
+
+        const fetchPromise = (async () => {
+            try {
+                setGroupInvites(await fetchGroupInvitesApi());
+                lastGroupInvitesFetchedAtRef.current = Date.now();
+            } catch (error) {
+                console.error('Failed to load group invites:', error.message);
+            } finally {
+                inFlightGroupInvitesPromiseRef.current = null;
+            }
+        })();
+
+        inFlightGroupInvitesPromiseRef.current = fetchPromise;
+        return fetchPromise;
     }, [userId]);
 
     // Wait for saved data first so it doesn't overwrite the fresh calendars & groups
@@ -565,6 +587,7 @@ const addGroup = (group) => {
                 refreshGroupInvites();
             } else {
                 setGroupInvites([]);
+                lastGroupInvitesFetchedAtRef.current = 0;
             }
         }
     }, [loaded, userId, refreshCalendars, refreshGroups, refreshGroupInvites]);
@@ -615,7 +638,7 @@ const addGroup = (group) => {
     // Accept or decline an invitation, then load the group and its calendar if accepted
     const respondToGroupInvite = async (invitationId, accepted) => {
         await respondGroupInviteApi(invitationId, accepted);
-        await refreshGroupInvites();
+        await refreshGroupInvites({ force: true });
         if (accepted) {
             await Promise.all([
                 refreshGroups({ force: true }),
@@ -969,18 +992,22 @@ const addGroup = (group) => {
         const idsToDelete = new Set(calendarIds.map(String));
 
         if (user) {
+            const deletePromises = [];
             for (const cal of calendarsRef.current) {
                 if (idsToDelete.has(String(cal.id)) && cal.type === 'personal') {
                     const backendId = cal.backendId || (cal.id !== 'personal' ? cal.id : null);
                     // Do not delete root personal calendar on backend
                     if (backendId && cal.id !== 'personal') {
-                        try {
-                            await deleteCalendarApi(backendId);
-                        } catch (error) {
-                            console.error(`Failed to delete calendar ${backendId}:`, error.message);
-                        }
+                        deletePromises.push(
+                            deleteCalendarApi(backendId).catch((error) => {
+                                console.error(`Failed to delete calendar ${backendId}:`, error.message);
+                            })
+                        );
                     }
                 }
+            }
+            if (deletePromises.length > 0) {
+                await Promise.all(deletePromises);
             }
         }
 
@@ -1031,8 +1058,8 @@ const addGroup = (group) => {
             previous.includes(newCal.id) ? previous : [...previous, newCal.id]
         );
 
-        // Fetch fresh list from backend (calls GET /calendars/)
-        await refreshCalendars({ force: true });
+        // Mark fetch timestamp fresh since newCal is already merged into local state
+        lastCalendarsFetchedAtRef.current = Date.now();
 
         return { ...data, calendar: newCal };
     };

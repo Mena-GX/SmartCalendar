@@ -209,8 +209,6 @@ export function FriendsProvider({ children }) {
                     )
                 )
             );
-
-            await refreshFriends({force : true});
         } catch (error) {
             console.error('Failed to remove friend(s):', error.message);
 
