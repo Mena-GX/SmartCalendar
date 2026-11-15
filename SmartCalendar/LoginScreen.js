@@ -87,12 +87,12 @@ export default function LoginScreen({ onSignUp, onSkip }) {
             </Text>
         </Pressable>
 
-        {/* Google login placeholder */}
+        {/* Google login placeholder
         <Text style={styles.orText}>or sign in with</Text>
 
         <Pressable style={styles.googleButton}>
             <Text style={styles.googleText}>G</Text>
-        </Pressable>
+        </Pressable>*/}
 
         {/* Skip for now */}
         <Pressable
