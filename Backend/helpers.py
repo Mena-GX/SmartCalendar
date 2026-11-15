@@ -298,6 +298,11 @@ def _translate_db_error(e: Exception, action: Optional[str] = None) -> Tuple[Dic
 
         # 409 Conflict: Unique violation
         if code == "23505":
+            lowered = (err_msg or "").lower()
+            if "username" in lowered:
+                return {"error": "This username is already taken"}, 409
+            if "email" in lowered:
+                return {"error": "This email is already registered"}, 409
             return {"error": err_msg or "A record with this identifier already exists"}, 409
 
         # 404 Not Found: Foreign key missing target or single row missing
@@ -325,7 +330,23 @@ def _translate_db_error(e: Exception, action: Optional[str] = None) -> Tuple[Dic
 
     if isinstance(e, AuthApiError):
         status = getattr(e, "status", 400)
-        return {"error": getattr(e, "message", str(e))}, status
+        message = getattr(e, "message", str(e))
+        auth_code = getattr(e, "code", "")
+        lowered = f"{message} {auth_code}".lower()
+
+        # Map duplicate user / email / username collisions to 409 Conflict
+        if status in (400, 409, 422, 500) and (
+            "already registered" in lowered
+            or "already exists" in lowered
+            or "user_already_exists" in lowered
+            or "email_exists" in lowered
+            or "duplicate" in lowered
+        ):
+            if "username" in lowered:
+                return {"error": "This username is already taken"}, 409
+            return {"error": "This email is already registered"}, 409
+
+        return {"error": message}, status
 
     # Catch-all for unexpected server or code exceptions: 500
     return {"error": f"Internal server error: {str(e)}"}, 500

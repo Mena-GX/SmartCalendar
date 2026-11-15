@@ -57,12 +57,40 @@ def create_account():
     if not data:
         return {"error": "Missing request body"}, 400
 
-    username = data.get('username')
+    username = (data.get('username') or "").strip()
     password = data.get('password')
-    email = data.get('email')
-    name = data.get('name')
+    email = (data.get('email') or "").strip().lower()
+    name = (data.get('name') or "").strip()
     if not all([username, password, email, name]):
         return {"error": "Missing one or more required fields: username, password, email, name"}, 400
+
+    # 1. Pre-check if username is already taken in public.profiles
+    try:
+        existing_username = (
+            supabase.table("profiles")
+            .select("id")
+            .ilike("username", username)
+            .limit(1)
+            .execute()
+        )
+        if existing_username.data:
+            return {"error": f"Username '{username}' is already taken"}, 409
+    except Exception as e:
+        logger.warning("Failed to check username availability: %s", e)
+
+    # 2. Pre-check if email is already registered in public.profiles
+    try:
+        existing_email = (
+            supabase.table("profiles")
+            .select("id")
+            .ilike("email", email)
+            .limit(1)
+            .execute()
+        )
+        if existing_email.data:
+            return {"error": f"Email '{email}' is already registered"}, 409
+    except Exception as e:
+        logger.warning("Failed to check email availability: %s", e)
 
     try:
         response = new_auth_client().auth.sign_up({
@@ -77,7 +105,15 @@ def create_account():
             }
         })
     except Exception as e:
-        return handle_db_error(e)
+        body, status = handle_db_error(e)
+        if status == 409:
+            return body, 409
+        err_msg = str(body.get("error", "")).lower()
+        if "username" in err_msg:
+            return {"error": f"Username '{username}' is already taken"}, 409
+        if "already registered" in err_msg or "already exists" in err_msg or "email" in err_msg:
+            return {"error": f"Email '{email}' is already registered"}, 409
+        return body, status
 
     return {
         "message": "Account created successfully",
