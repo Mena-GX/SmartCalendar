@@ -12,11 +12,14 @@ import {
 } from 'react-native';
 
 import { useAuth } from './AuthContext';
+import SignUpSuccessScreen from './SignUpSuccessScreen';
 
 export default function SignUpScreen({ onBackToLogin }) {
-  const { signUp } = useAuth();
+  const { signUp, activateSession, signIn } = useAuth();
 
   const [signingUp, setSigningUp] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [signupResult, setSignupResult] = useState(null);
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -66,26 +69,46 @@ export default function SignUpScreen({ onBackToLogin }) {
 
     try {
       setSigningUp(true);
-      const signedIn = await signUp({
+      const data = await signUp({
         name: fullName.trim(),
         username: username.trim(),
         email: email.trim(),
         password,
       });
-
-      if (!signedIn) {
-        Alert.alert(
-          'Check Your Email',
-          'Confirm your email address, then log in.',
-          [{ text: 'OK', onPress: onBackToLogin }]
-        );
-        setSigningUp(false);
-      }
+      setSignupResult(data);
+      setIsSuccess(true);
     } catch (error) {
       Alert.alert('Sign Up Failed', error.message);
+    } finally {
       setSigningUp(false);
     }
   };
+
+  const handleContinueToHome = async () => {
+    if (signupResult?.session && signupResult?.user) {
+      await activateSession(signupResult.session, signupResult.user);
+    } else {
+      try {
+        await signIn(email.trim(), password);
+      } catch (error) {
+        Alert.alert(
+          'Email Confirmation Required',
+          'Please confirm your email address before continuing.',
+          [{ text: 'OK', onPress: onBackToLogin }]
+        );
+      }
+    }
+  };
+
+  if (isSuccess) {
+    return (
+      <SignUpSuccessScreen
+        email={email.trim()}
+        onContinue={handleContinueToHome}
+        buttonText="Continue to Home"
+      />
+    );
+  }
 
   return (
     <View style={styles.container}>

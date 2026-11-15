@@ -126,17 +126,20 @@ export function AuthProvider({ children }) {
     setUser(data.user);
   };
 
-  // Returns false when Supabase requires email confirmation first
   const signUp = async ({ name, username, email, password }) => {
     const data = await apiFetch('/auth/account', {
       method: 'POST',
       body: { name, username, email, password },
       auth: false,
     });
-    if (!data.session) return false;
-    await saveSession(data.session, data.user);
-    setUser(data.user);
-    return true;
+    return data;
+  };
+
+  const activateSession = async (session, user) => {
+    if (session && user) {
+      await saveSession(session, user);
+      setUser(user);
+    }
   };
 
   const signOut = async () => {
@@ -217,6 +220,7 @@ export function AuthProvider({ children }) {
         restoring,
         signIn,
         signUp,
+        activateSession,
         signOut,
         updateUser,
         updateAvatar,

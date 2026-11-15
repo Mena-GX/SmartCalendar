@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 export default function SignUpSuccessScreen({
   onContinue,
   email,
+  buttonText = 'Continue to Home',
 }) {
   const scale = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -80,7 +81,7 @@ export default function SignUpSuccessScreen({
           accessibilityRole="button"
         >
           <Text style={styles.buttonText}>
-            Continue to Login
+            {buttonText}
           </Text>
         </Pressable>
       </Animated.View>
