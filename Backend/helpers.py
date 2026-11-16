@@ -100,9 +100,17 @@ HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 def parse_time(value):
     """Parses an ISO 8601 timestamp string and ensures it is timezone-aware."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    # Python < 3.11 can't parse a trailing "Z", which JavaScript's toISOString() sends
+    if text[-1:] in ("Z", "z"):
+        text = text[:-1] + "+00:00"
+    # Python < 3.11 only accepts 3 or 6 fractional digits, but Postgres trims trailing zeros
+    text = re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), text, count=1)
     try:
-        parsed = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
         return None
     # Naive times are ambiguous and can't be compared with aware ones
     return parsed if parsed.tzinfo else None
